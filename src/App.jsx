@@ -86,8 +86,6 @@ export default function App() {
     };
   }, [user]);
 
-  const [subscriberMatches, setSubscriberMatches] = useState([]);
-  const [subscriberTotal, setSubscriberTotal] = useState(0);
 
   const syncViewportBoxes = useCallback(async (bounds) => {
     if (!bounds) return;
@@ -109,13 +107,6 @@ export default function App() {
     } catch (_) {}
   }, [targetFolder?.id]);
 
-  const handleSearchSubscribersPaged = useCallback(async (term = '', ctoBoxId = null) => {
-    try {
-      const res = await fetchSubscribersPaged({ page: 1, pageSize: 20, search: term, ctoBoxId });
-      setSubscriberMatches(res.items || []);
-      setSubscriberTotal(res.totalCount || 0);
-    } catch (_) {}
-  }, []);
 
   const saveOrders = (next) => {
     setOrders(next);
