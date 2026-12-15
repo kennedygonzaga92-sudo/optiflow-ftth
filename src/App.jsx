@@ -39,6 +39,11 @@ export default function App() {
     try { return JSON.parse(localStorage.getItem('optiflow_orders') || '[]'); } catch { return []; }
   });
 
+  const saveOrders = useCallback((next) => {
+    setOrders(next);
+    try { localStorage.setItem('optiflow_orders', JSON.stringify(next)); } catch {}
+  }, []);
+
 
   const handleCopilotActions = useCallback((actions = []) => {
     for (const act of actions) {
@@ -132,12 +137,6 @@ export default function App() {
       });
     } catch (_) {}
   }, [targetFolder?.id]);
-
-
-  const saveOrders = (next) => {
-    setOrders(next);
-    try { localStorage.setItem('optiflow_orders', JSON.stringify(next)); } catch {}
-  };
 
   const handleLoadDemo = () => {
     const firstActiveId = (typeof activeIds !== 'undefined' && activeIds && activeIds.size > 0)
