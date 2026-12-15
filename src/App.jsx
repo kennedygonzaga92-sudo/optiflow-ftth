@@ -1,0 +1,201 @@
+import React, { useMemo, useState } from 'react';
+import { authenticateUser } from './data/authStore';
+import { SEED_BOXES, SEED_CABLES, SEED_FOLDERS, SEED_POLES } from './data/seedNetwork';
+import FolderLayerSidebar from './components/FolderLayerSidebar';
+import RoleWorkspaceBanner from './components/RoleWorkspaceBanner';
+import SmartCommandBar from './components/SmartCommandBar';
+import FieldOpsDrawer from './components/FieldOpsDrawer';
+import BoxInspectorDrawer from './components/BoxInspectorDrawer';
+import { buildDemoNetwork, exportNetworkToKml } from './utils/demoAndKml';
+import NetworkMap from './components/NetworkMap';
+import OtdrPanel from './components/OtdrPanel';
+import OpticalPanel from './components/OpticalPanel';
+import { calcMeters, parseKmlOrKmz } from './engine/kmlImporter';
+
+export default function App() {
+  const [user, setUser] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("optiflow_session_v1")); }
+    catch { return null; }
+  });
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [folders, setFolders] = useState(SEED_FOLDERS);
+  const [selectedFolderId, setSelectedFolderId] = useState('fld-pa');
+  const [mode, setMode] = useState('EXECUCAO');
+  const [layers, setLayers] = useState({ poles: true, cables: true, ceo: true, cto: true, freePortsOnly: false });
+  const [poles, setPoles] = useState(SEED_POLES);
+  const [boxes, setBoxes] = useState(SEED_BOXES);
+  const [cables, setCables] = useState(SEED_CABLES);
+  const [toolMode, setToolMode] = useState('INSPECT');
+  const [draftCoords, setDraftCoords] = useState([]);
+  const [selectedItem, setSelectedItem] = useState(null);
+  const [impactedIds, setImpactedIds] = useState([]);
+  const [focusTarget, setFocusTarget] = useState(null);
+  const [onlyFreePorts, setOnlyFreePorts] = useState(false);
+  const [orders, setOrders] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('optiflow_orders') || '[]'); } catch { return []; }
+  });
+
+  const saveOrders = (next) => {
+    setOrders(next);
+    try { localStorage.setItem('optiflow_orders', JSON.stringify(next)); } catch {}
+  };
+
+  const handleLoadDemo = () => {
+    const firstActiveId = (typeof activeIds !== 'undefined' && activeIds && activeIds.size > 0)
+      ? Array.from(activeIds)[0]
+      : (selectedFolderId || 'default');
+    const currentStatus = typeof effectiveMode !== 'undefined' ? effectiveMode : 'EXECUCAO';
+    const demo = buildDemoNetwork(firstActiveId);
+    const taggedPoles = demo.poles.map((x) => ({ ...x, status: currentStatus }));
+    const taggedBoxes = demo.boxes.map((x) => ({ ...x, status: currentStatus }));
+    const taggedCables = demo.cables.map((x) => ({ ...x, status: currentStatus }));
+    setPoles((prev) => [...prev.filter((x) => !String(x.id).startsWith('p-demo-')), ...taggedPoles]);
+    setBoxes((prev) => [...prev.filter((x) => !String(x.id).startsWith('b-demo-')), ...taggedBoxes]);
+    setCables((prev) => [...prev.filter((x) => !String(x.id).startsWith('c-demo-')), ...taggedCables]);
+    setFocusTarget({ lat: -6.065, lng: -49.899, _ts: Date.now() });
+  };
+
+  const handleExportJson = () => {
+    const blob = new Blob([JSON.stringify({ poles, boxes, cables, orders }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'optiflow-ftth-backup.json';
+    a.click();
+  };
+
+  const login = (e) => {
+    e.preventDefault();
+    const u = authenticateUser(username, password);
+    if (!u) return setError('Usuario ou senha invalidos.');
+    setError('');
+    setUser(u); localStorage.setItem("optiflow_session_v1", JSON.stringify(u));
+  };
+
+  const activeIds = useMemo(() => {
+    const s = new Set([selectedFolderId]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      folders.forEach((f) => { if (f.parentId && s.has(f.parentId) && !s.has(f.id)) { s.add(f.id); changed = true; } });
+    }
+    return s;
+  }, [folders, selectedFolderId]);
+
+  const targetFolder = folders.find((f) => f.id === selectedFolderId && f.parentId) || folders.find((f) => f.parentId) || folders[0];
+  const roleUpper = String(user?.role || '').toUpperCase();
+  const canEdit = roleUpper === 'MASTER' || roleUpper === 'CHEFE';
+  const effectiveMode = roleUpper === 'FUNCIONARIO' ? 'EXECUCAO' : mode;
+
+  const handleMapClick = (lat, lng) => {
+    if (!canEdit) return;
+    if (toolMode === 'ADD_POLE') {
+      setPoles((p) => [...p, { id: `pst-${Date.now()}`, folderId: targetFolder.id, code: `PST-${Math.floor(100 + Math.random() * 899)}`, lat, lng, status: mode }]);
+    } else if (toolMode === 'ADD_CTO' || toolMode === 'ADD_CEO') {
+      const type = toolMode === 'ADD_CTO' ? 'CTO' : 'CEO';
+      setBoxes((b) => [...b, { id: `box-${Date.now()}`, folderId: targetFolder.id, type, code: `${type}-${Math.floor(100 + Math.random() * 899)}`, lat, lng, status: mode, freePorts: type === 'CTO' ? 8 : 0 }]);
+    } else if (toolMode === 'DRAW_CABLE') {
+      setDraftCoords((d) => [...d, [lat, lng]]);
+    }
+  };
+
+  const saveDraftCable = () => {
+    if (draftCoords.length < 2) return;
+    setCables((c) => [...c, { id: `cab-${Date.now()}`, folderId: targetFolder.id, code: `CABO-${Math.floor(10 + Math.random() * 89)}FO`, coords: draftCoords, meters: calcMeters(draftCoords), status: mode }]);
+    setDraftCoords([]);
+    setToolMode('INSPECT');
+  };
+
+  const onKmlChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !canEdit) return;
+    try {
+      const { importedPoles, importedCables } = await parseKmlOrKmz(file, targetFolder.id, mode);
+      if (importedPoles.length) setPoles((p) => [...p, ...importedPoles]);
+      if (importedCables.length) setCables((c) => [...c, ...importedCables]);
+      setSelectedItem({ kml: file.name, postes: importedPoles.length, cabos: importedCables.length });
+    } catch (err) { setError(err.message); }
+  };
+
+  const vPoles = poles.filter((x) => activeIds.has(x.folderId) && x.status === effectiveMode);
+  const vBoxes = boxes.filter((x) => activeIds.has(x.folderId) && x.status === effectiveMode && (x.type === 'CEO' ? layers.ceo : layers.cto) && (!layers.freePortsOnly || x.freePorts > 0));
+  const vCables = cables.filter((x) => activeIds.has(x.folderId) && x.status === effectiveMode);
+
+  if (!user) {
+    return (
+      <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+        <form onSubmit={login} style={{ width: '100%', maxWidth: 360, background: '#0f172a', border: '1px solid #1e293b', borderRadius: 14, padding: 24 }}>
+          <h1 style={{ fontSize: 20, fontWeight: 700 }}>OptiFlow FTTH</h1>
+          <p style={{ fontSize: 12, color: '#94a3b8', marginBottom: 14 }}>Engenharia FTTH • Mapa GIS, Cabos e KML/KMZ</p>
+          <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder='Usuario' style={{ width: '100%', padding: 8, borderRadius: 8, border: '1px solid #334155', background: '#020617', color: '#fff', marginBottom: 10 }} />
+          <input type='password' value={password} onChange={(e) => setPassword(e.target.value)} placeholder='Senha (123)' style={{ width: '100%', padding: 8, borderRadius: 8, border: '1px solid #334155', background: '#020617', color: '#fff', marginBottom: 10 }} />
+          {error && <p style={{ fontSize: 12, color: '#f87171', marginBottom: 8 }}>{error}</p>}
+          <button type='submit' style={{ width: '100%', padding: 10, borderRadius: 8, border: 'none', background: '#0284c7', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>Entrar</button>
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
+      <header style={{ height: 48, background: '#0f172a', borderBottom: '1px solid #1e293b', padding: '0 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div><b style={{ color: '#38bdf8' }}>OPTIFLOW FTTH</b> <span style={{ fontSize: 12, color: '#94a3b8' }}>• {user.role} • Engenharia FTTH</span></div>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          {canEdit && <label style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #334155', background: '#020617', fontSize: 12, cursor: 'pointer' }}>KML/KMZ<input type='file' accept='.kml,.kmz' onChange={onKmlChange} style={{ display: 'none' }} /></label>}
+          <button onClick={() => setMode((m) => (m === 'EXECUCAO' ? 'PROJETO' : 'EXECUCAO'))} style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #334155', background: '#1e293b', color: '#38bdf8', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Modo: {effectiveMode}</button>
+          <button onClick={() => { setUser(null); localStorage.removeItem("optiflow_session_v1"); }} style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #334155', background: '#1e293b', color: '#fff', fontSize: 12, cursor: 'pointer' }}>Sair</button>
+        </div>
+      </header>
+      <RoleWorkspaceBanner role={user.role} mode={effectiveMode} />
+      <SmartCommandBar
+        role={user.role}
+        boxes={onlyFreePorts ? vBoxes.filter((b) => b.type !== 'CTO' || (Number(b.usedPorts || 0) < Number(b.capacity || 16))) : vBoxes}
+        poles={vPoles}
+        cables={vCables}
+        orders={orders}
+        onlyFreePorts={onlyFreePorts}
+        onFilterFreePorts={() => setOnlyFreePorts((v) => !v)}
+        onLocateItem={(item) => { if (!item) return; const safeItem = { ...item, lat: Number(item.lat ?? -6.065), lng: Number(item.lng ?? -49.899) }; setFocusTarget({ ...safeItem, _ts: Date.now() }); setSelectedItem(safeItem); }}
+        onExportJson={handleExportJson}
+        onExportKml={() => exportNetworkToKml(vPoles.length ? vPoles : poles, vBoxes.length ? vBoxes : boxes, vCables.length ? vCables : cables)}
+        onLoadDemo={handleLoadDemo}
+        onQuickOrder={() => {
+          const b = vBoxes[0];
+          saveOrders([{ id: Date.now(), title: 'Vistoria / Ativação Rápida', boxId: b?.id || null, boxCode: b?.code || 'CTO-01', lat: b?.lat ?? -6.067, lng: b?.lng ?? -49.902, status: 'ABERTA', createdAt: 'Agora' }, ...orders]);
+        }}
+      />
+      <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+                  <OtdrPanel cables={vCables} boxes={vBoxes} onHighlightBoxes={setImpactedIds} />
+        <FolderLayerSidebar folders={folders} selectedFolderId={selectedFolderId} onSelectFolder={setSelectedFolderId} onAddFolder={(name, parentId) => setFolders((p) => [...p, { id: 'fld-' + Date.now(), name, parentId }])} layers={layers} onToggleLayer={(k) => setLayers((p) => ({ ...p, [k]: !p[k] }))} canEdit={canEdit} />
+        <main style={{ flex: 1, position: 'relative' }}>
+          {canEdit && (
+            <div style={{ position: 'absolute', top: 12, left: 12, zIndex: 500, display: 'flex', gap: 6, background: '#0f172a', padding: 6, borderRadius: 8, border: '1px solid #334155' }}>
+              {[['INSPECT', 'Ver'], ['ADD_POLE', '+ Poste'], ['ADD_CEO', '+ CEO'], ['ADD_CTO', '+ CTO'], ['DRAW_CABLE', '+ Cabo']].map(([m, lbl]) => (
+                <button key={m} onClick={() => { setToolMode(m); if (m !== 'DRAW_CABLE') setDraftCoords([]); }} style={{ padding: '5px 8px', borderRadius: 6, border: 'none', background: toolMode === m ? '#0284c7' : '#1e293b', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>{lbl}</button>
+              ))}
+              {toolMode === 'DRAW_CABLE' && draftCoords.length >= 2 && <button onClick={saveDraftCable} style={{ padding: '5px 8px', borderRadius: 6, border: 'none', background: '#16a34a', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>Salvar Cabo ({draftCoords.length})</button>}
+            </div>
+          )}
+          <NetworkMap poles={layers.poles ? vPoles : []} boxes={vBoxes} cables={layers.cables ? vCables : []} toolMode={toolMode} draftCoords={draftCoords} impactedIds={impactedIds} focusTarget={focusTarget} onMapClick={handleMapClick} onSelectBox={setSelectedItem} />
+        </main>
+        {selectedItem && (
+          <aside style={{ width: 250, background: '#0f172a', borderLeft: '1px solid #1e293b', padding: 14, fontSize: 12 }}>
+            <BoxInspectorDrawer
+              box={selectedItem}
+              role={user.role}
+              onClose={() => setSelectedItem(null)}
+              onUpdateBox={(updated) => {
+                setSelectedItem(updated);
+                setBoxes((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+              }}
+            />
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}><b>DETALHES</b><button onClick={() => setSelectedItem(null)} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>✕</button></div>
+            <pre style={{ whiteSpace: 'pre-wrap', color: '#cbd5e1' }}>{JSON.stringify(selectedItem, null, 2)}</pre>
+            {selectedItem && (selectedItem.type || selectedItem.code) && <OpticalPanel box={selectedItem} cables={vCables} />}
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+}
