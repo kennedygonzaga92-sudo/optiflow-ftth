@@ -34,6 +34,7 @@ export default function AiCopilotDrawer({
     }
     return [
       { label: 'Focar Caixa', cmd: 'focar caixa' },
+        { label: 'Rota Maps', cmd: 'rota google maps' },
       { label: 'Nova OS Vistoria', cmd: 'nova os vistoria em campo' },
       { label: 'Concluir OS', cmd: 'concluir os' },
       { label: 'Resumo Rede', cmd: 'resumo da rede' },

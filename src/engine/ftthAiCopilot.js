@@ -161,6 +161,28 @@ export function runAiCommand({
     };
   }
 
+  // 0b. Abrir rota no Google Maps para caixa/alvo
+  if (norm.includes('rota') || norm.includes('google maps') || norm.includes('navegar')) {
+    const targetBox = matchedBox || boxes[0];
+    if (!targetBox) {
+      return {
+        reply: 'Nao encontrei caixa com coordenadas para gerar rota no Google Maps.',
+        actions: [],
+      };
+    }
+    const lat = Number(targetBox.lat ?? -6.067);
+    const lng = Number(targetBox.lng ?? -49.902);
+    const label = targetBox.code || targetBox.name || 'Caixa';
+    return {
+      reply: `Abrindo rota no Google Maps para ${label} (${lat.toFixed(5)}, ${lng.toFixed(5)}).`,
+      actions: [
+        { type: 'SELECT_BOX', box: targetBox },
+        { type: 'FOCUS_TARGET', target: { id: targetBox.id, code: label, lat, lng } },
+        { type: 'OPEN_MAPS_ROUTE', lat, lng, label },
+      ],
+    };
+  }
+
   // 1. Resumo / status geral da rede
   if (
     norm.includes('resumo') ||
@@ -228,7 +250,7 @@ export function runAiCommand({
     };
   }
 
-  // 4. Criar Ordem de Servico (OS)
+  // 4. Criar Ordem de Servico (OS) vinculada a caixa
   if (
     norm.includes('nova os') ||
     norm.includes('criar os') ||
@@ -238,12 +260,13 @@ export function runAiCommand({
     norm.includes('ordem de servico')
   ) {
     const box = matchedBox || boxes[0];
-    const cleanTitle = raw.length > 4 ? raw : `Vistoria / Ativacao - ${box?.code || 'CTO-01'}`;
+    const boxCode = box?.code || box?.name || 'CTO-01';
+    const cleanTitle = raw.length > 4 ? `${raw} [${boxCode}]` : `Vistoria / Ativacao - ${boxCode}`;
     const newOrder = {
       id: Date.now(),
       title: cleanTitle,
       boxId: box?.id ?? null,
-      boxCode: box?.code || box?.name || 'CTO-01',
+      boxCode,
       lat: Number(box?.lat ?? -6.067),
       lng: Number(box?.lng ?? -49.902),
       status: 'ABERTA',
@@ -254,6 +277,7 @@ export function runAiCommand({
       reply: `OS criada para ${newOrder.boxCode}: "${newOrder.title}".`,
       actions: [
         { type: 'CREATE_ORDER', order: newOrder },
+        { type: 'SELECT_BOX', box: box || null },
         {
           type: 'FOCUS_TARGET',
           target: {
@@ -315,7 +339,7 @@ export function runAiCommand({
 
   return {
     reply:
-      'Comando nao reconhecido ainda. Tente: "simula rompimento a 250m", "resumo da rede", "mostrar cto livre", "focar CTO-01", "nova os vistoria" ou "concluir os".',
+      'Comando nao reconhecido ainda. Tente: "rota google maps", "simula rompimento a 250m", "resumo da rede", "mostrar cto livre", "nova os na cto-01" ou "concluir os".',
     actions: [],
   };
 }
