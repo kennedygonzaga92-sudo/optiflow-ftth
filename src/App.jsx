@@ -308,7 +308,7 @@ export default function App() {
         .optiflow-inspector { width: 250px; flex-shrink: 0; background: #0f172a; border-left: 1px solid #1e293b; padding: 14px; font-size: 12px; overflow-y: auto; }
         @media (max-width: 768px) {
           .optiflow-workspace { flex-direction: column; overflow-y: auto; }
-          .optiflow-sidebar { width: 100%; max-height: 360px; border-right: none; border-bottom: 1px solid #1e293b; }
+          .optiflow-sidebar { width: 100%; max-height: none; min-height: 280px; border-right: none; border-bottom: 1px solid #1e293b; }
           .optiflow-main { flex: none; width: 100%; height: 60vh; min-height: 360px; }
           .optiflow-inspector { width: 100%; border-left: none; border-top: 1px solid #1e293b; }
         }
