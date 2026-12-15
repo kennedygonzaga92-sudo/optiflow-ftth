@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { authenticateUser } from './data/authStore';
 import { SEED_BOXES, SEED_CABLES, SEED_FOLDERS, SEED_POLES } from './data/seedNetwork';
 import FolderLayerSidebar from './components/FolderLayerSidebar';
@@ -11,6 +11,7 @@ import NetworkMap from './components/NetworkMap';
 import OtdrPanel from './components/OtdrPanel';
 import OpticalPanel from './components/OpticalPanel';
 import { calcMeters, parseKmlOrKmz } from './engine/kmlImporter';
+import { createFiberCable, createNetworkBox, fetchBoxesInBounds, fetchFiberCables } from './services/ftthService';
 
 export default function App() {
   const [user, setUser] = useState(() => {
@@ -36,6 +37,52 @@ export default function App() {
   const [orders, setOrders] = useState(() => {
     try { return JSON.parse(localStorage.getItem('optiflow_orders') || '[]'); } catch { return []; }
   });
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    fetchBoxesInBounds({ north: 90, south: -90, east: 180, west: -180 })
+      .then((remoteBoxes) => {
+        if (!active || !Array.isArray(remoteBoxes) || !remoteBoxes.length) return;
+        setBoxes((prev) => {
+          const seen = new Set(prev.map((x) => String(x.id)));
+          const mapped = remoteBoxes.map((rb) => ({
+            ...rb,
+            folderId: rb.folderId || targetFolder?.id || 'fld-pa',
+            status: rb.status || 'EXECUCAO',
+            freePorts: Math.max(0, (Number(rb.capacity) || 16) - (Number(rb.usedPorts ?? rb.used_ports) || 0)),
+          }));
+          return [...prev, ...mapped.filter((m) => !seen.has(String(m.id)))];
+        });
+      })
+      .catch(() => {});
+
+    fetchFiberCables()
+      .then((remoteCables) => {
+        if (!active || !Array.isArray(remoteCables) || !remoteCables.length) return;
+        setCables((prev) => {
+          const seen = new Set(prev.map((x) => String(x.id)));
+          const mapped = remoteCables.map((rc) => {
+            const geoCoords = Array.isArray(rc.path_geojson?.coordinates)
+              ? rc.path_geojson.coordinates.map(([lng, lat]) => [Number(lat), Number(lng)])
+              : [];
+            return {
+              ...rc,
+              folderId: rc.folderId || targetFolder?.id || 'fld-pa',
+              status: rc.status || 'EXECUCAO',
+              coords: Array.isArray(rc.coords) && rc.coords.length ? rc.coords : geoCoords,
+              meters: Number(rc.length_meters ?? rc.meters) || 0,
+            };
+          }).filter((m) => Array.isArray(m.coords) && m.coords.length >= 2);
+          return [...prev, ...mapped.filter((m) => !seen.has(String(m.id)))];
+        });
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   const saveOrders = (next) => {
     setOrders(next);
@@ -88,7 +135,7 @@ export default function App() {
   const canEdit = roleUpper === 'MASTER' || roleUpper === 'CHEFE';
   const effectiveMode = roleUpper === 'FUNCIONARIO' ? 'EXECUCAO' : mode;
 
-  const handleMapClick = (latlng) => {
+  const handleMapClick = async (latlng) => {
     if (!canEdit || !latlng) return;
     const lat = Number(latlng.lat);
     const lng = Number(latlng.lng);
@@ -98,17 +145,54 @@ export default function App() {
       setPoles((p) => [...p, { id: `pst-${Date.now()}`, folderId: targetFolder.id, code: `PST-${Math.floor(100 + Math.random() * 899)}`, lat, lng, status: mode }]);
     } else if (toolMode === 'ADD_CTO' || toolMode === 'ADD_CEO') {
       const type = toolMode === 'ADD_CTO' ? 'CTO' : 'CEO';
-      setBoxes((b) => [...b, { id: `box-${Date.now()}`, folderId: targetFolder.id, type, code: `${type}-${Math.floor(100 + Math.random() * 899)}`, lat, lng, status: mode, capacity: 16, usedPorts: 0, freePorts: type === 'CTO' ? 16 : 0 }]);
+      const draftBox = {
+        id: `box-${Date.now()}`,
+        folderId: targetFolder.id,
+        type,
+        code: `${type}-${Math.floor(100 + Math.random() * 899)}`,
+        lat,
+        lng,
+        status: mode,
+        capacity: 16,
+        usedPorts: 0,
+        freePorts: type === 'CTO' ? 16 : 0,
+      };
+      setBoxes((b) => [...b, draftBox]);
+      try {
+        const savedBox = await createNetworkBox(draftBox);
+        if (savedBox?.id) {
+          setBoxes((b) => b.map((item) => (item.id === draftBox.id ? { ...draftBox, ...savedBox, folderId: draftBox.folderId } : item)));
+        }
+      } catch (err) {
+        console.warn("[OptiFlow FTTH] Caixa mantida localmente (Supabase):", err?.message || err);
+      }
     } else if (toolMode === 'DRAW_CABLE') {
       setDraftCoords((d) => [...d, [lat, lng]]);
     }
   };
 
-  const saveDraftCable = () => {
+  const saveDraftCable = async () => {
     if (draftCoords.length < 2) return;
-    setCables((c) => [...c, { id: `cab-${Date.now()}`, folderId: targetFolder.id, code: `CABO-${Math.floor(10 + Math.random() * 89)}FO`, coords: draftCoords, meters: calcMeters(draftCoords), status: mode }]);
+    const meters = calcMeters(draftCoords);
+    const draftCable = {
+      id: `cab-${Date.now()}`,
+      folderId: targetFolder.id,
+      code: `CABO-${Math.floor(10 + Math.random() * 89)}FO`,
+      coords: draftCoords,
+      meters,
+      status: mode,
+    };
+    setCables((c) => [...c, draftCable]);
     setDraftCoords([]);
     setToolMode('INSPECT');
+    try {
+      const savedCable = await createFiberCable(draftCable);
+      if (savedCable?.id) {
+        setCables((c) => c.map((item) => (item.id === draftCable.id ? { ...draftCable, ...savedCable, folderId: draftCable.folderId, coords: draftCable.coords } : item)));
+      }
+    } catch (err) {
+      console.warn("[OptiFlow FTTH] Cabo mantido localmente (Supabase):", err?.message || err);
+    }
   };
 
   const onKmlChange = async (e) => {

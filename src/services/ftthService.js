@@ -28,6 +28,43 @@ export async function fetchBoxesInBounds(bounds) {
 }
 
 /**
+ * Cria uma nova caixa (CTO/CEO/etc.) no Supabase e retorna normalizada.
+ */
+export async function createNetworkBox(box) {
+  if (!box) return null;
+  const boxType = String(box.type || box.box_type || 'CTO').toUpperCase();
+  const capacity = Number(box.capacity) > 0 ? Number(box.capacity) : 16;
+  const usedPorts = Math.min(capacity, Math.max(0, Number(box.usedPorts ?? box.used_ports) || 0));
+
+  const payload = {
+    code: box.code || `${boxType}-${Math.floor(100 + Math.random() * 899)}`,
+    box_type: boxType,
+    label: box.label || box.code || null,
+    lat: Number(box.lat),
+    lng: Number(box.lng),
+    capacity,
+    used_ports: usedPorts,
+    status: box.status || 'EXECUCAO',
+    notes: box.notes || null,
+  };
+
+  const { data, error } = await supabase
+    .from('network_boxes')
+    .insert(payload)
+    .select('id, code, box_type, label, lat, lng, capacity, used_ports, status, notes')
+    .single();
+
+  if (error) throw error;
+
+  return {
+    ...box,
+    ...data,
+    type: data.box_type,
+    usedPorts: data.used_ports ?? 0,
+  };
+}
+
+/**
  * Atualiza a quantidade de portas ocupadas de uma caixa no Supabase.
  */
 export async function updateBoxUsedPorts(boxId, usedPorts) {
@@ -56,6 +93,45 @@ export async function fetchFiberCables() {
 
   if (error) throw error;
   return data ?? [];
+}
+
+/**
+ * Cria um cabo óptico no Supabase convertendo `coords` ([lat, lng]) em LineString GeoJSON.
+ */
+export async function createFiberCable(cable) {
+  if (!cable) return null;
+  const coords = Array.isArray(cable.coords) ? cable.coords : [];
+  const lineCoords = coords
+    .map(([lat, lng]) => [Number(lng), Number(lat)])
+    .filter(([lng, lat]) => Number.isFinite(lng) && Number.isFinite(lat));
+
+  const payload = {
+    code: cable.code || `CABO-${Math.floor(10 + Math.random() * 89)}FO`,
+    name: cable.name || cable.code || 'Cabo Óptico',
+    strand_count: Number(cable.strand_count || cable.fibers) || 12,
+    cable_type: cable.cable_type || 'DROP_AS80',
+    origin_box_id: cable.origin_box_id || null,
+    dest_box_id: cable.dest_box_id || null,
+    path_geojson: cable.path_geojson || (lineCoords.length >= 2 ? { type: 'LineString', coordinates: lineCoords } : null),
+    length_meters: Number.isFinite(Number(cable.meters ?? cable.length_meters))
+      ? Number(cable.meters ?? cable.length_meters)
+      : 0,
+    status: cable.status || 'EXECUCAO',
+  };
+
+  const { data, error } = await supabase
+    .from('fiber_cables')
+    .insert(payload)
+    .select('id, code, name, strand_count, cable_type, origin_box_id, dest_box_id, path_geojson, length_meters, status')
+    .single();
+
+  if (error) throw error;
+
+  return {
+    ...cable,
+    ...data,
+    meters: data.length_meters ?? cable.meters ?? 0,
+  };
 }
 
 /**
