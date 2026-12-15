@@ -96,7 +96,7 @@ export default function AiCopilotDrawer({
             letterSpacing: 0.4,
           }}
         >
-          COPILOTO IA ({isMaster ? 'MASTER / CHEFE' : 'CAMPO / EQUIPE'})
+          Copiloto IA
         </span>
         <span style={{ color: '#94a3b8', fontSize: 10 }}>
           {summary.freePortsTotal} vag. • {summary.openOrdersCount} OS
