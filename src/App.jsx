@@ -276,9 +276,21 @@ export default function App() {
           saveOrders([{ id: Date.now(), title: 'Vistoria / Ativação Rápida', boxId: b?.id || null, boxCode: b?.code || 'CTO-01', lat: b?.lat ?? -6.067, lng: b?.lng ?? -49.902, status: 'ABERTA', createdAt: 'Agora' }, ...orders]);
         }}
       />
-      <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+<style>{`
+        .optiflow-workspace { flex: 1; display: flex; overflow: hidden; min-height: 0; }
+        .optiflow-sidebar { display: flex; flex-direction: column; width: 245px; flex-shrink: 0; background: #0f172a; border-right: 1px solid #1e293b; overflow-y: auto; }
+        .optiflow-main { flex: 1; position: relative; min-width: 0; min-height: 360px; }
+        .optiflow-inspector { width: 250px; flex-shrink: 0; background: #0f172a; border-left: 1px solid #1e293b; padding: 14px; font-size: 12px; overflow-y: auto; }
+        @media (max-width: 768px) {
+          .optiflow-workspace { flex-direction: column; overflow-y: auto; }
+          .optiflow-sidebar { width: 100%; max-height: 260px; border-right: none; border-bottom: 1px solid #1e293b; }
+          .optiflow-main { flex: none; width: 100%; height: 60vh; min-height: 360px; }
+          .optiflow-inspector { width: 100%; border-left: none; border-top: 1px solid #1e293b; }
+        }
+      `}</style>
+      <div className="optiflow-workspace">
                   <OtdrPanel cables={vCables} boxes={vBoxes} onHighlightBoxes={setImpactedIds} />
-        <div style={{ display: 'flex', flexDirection: 'column', width: 245, background: '#0f172a', borderRight: '1px solid #1e293b', overflowY: 'auto' }}>
+        <div className="optiflow-sidebar">
           <FolderLayerSidebar folders={folders} selectedFolderId={selectedFolderId} onSelectFolder={setSelectedFolderId} onAddFolder={(name, parentId) => setFolders((p) => [...p, { id: 'fld-' + Date.now(), name, parentId }])} layers={layers} onToggleLayer={(k) => setLayers((p) => ({ ...p, [k]: !p[k] }))} canEdit={canEdit} />
           <FieldOpsDrawer
             role={user.role}
@@ -297,7 +309,7 @@ export default function App() {
             }}
           />
         </div>
-        <main style={{ flex: 1, position: 'relative' }}>
+        <main className="optiflow-main">
           {canEdit && (
             <div style={{ position: 'absolute', top: 12, left: 12, zIndex: 500, display: 'flex', gap: 6, background: '#0f172a', padding: 6, borderRadius: 8, border: '1px solid #334155' }}>
               {[['INSPECT', 'Ver'], ['ADD_POLE', '+ Poste'], ['ADD_CEO', '+ CEO'], ['ADD_CTO', '+ CTO'], ['DRAW_CABLE', '+ Cabo']].map(([m, lbl]) => (
@@ -309,7 +321,7 @@ export default function App() {
           <NetworkMap poles={layers.poles ? vPoles : []} boxes={vBoxes} cables={layers.cables ? vCables : []} toolMode={toolMode} draftCoords={draftCoords} impactedIds={impactedIds} focusTarget={focusTarget} onMapClick={handleMapClick} onSelectBox={setSelectedItem}  onViewportChange={syncViewportBoxes} />
         </main>
         {selectedItem && (
-          <aside style={{ width: 250, background: '#0f172a', borderLeft: '1px solid #1e293b', padding: 14, fontSize: 12 }}>
+          <aside className="optiflow-inspector">
             <BoxInspectorDrawer
               box={selectedItem}
               role={user.role}

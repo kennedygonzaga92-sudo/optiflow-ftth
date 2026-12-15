@@ -55,7 +55,22 @@ export default function NetworkMap({
     mapInstance.current = map;
     layerGroup.current = group;
 
+    const timer = setTimeout(() => {
+      map.invalidateSize();
+    }, 120);
+
+    const ro = typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(() => map.invalidateSize())
+      : null;
+    if (ro && mapRef.current) ro.observe(mapRef.current);
+
+    const onWinResize = () => map.invalidateSize();
+    window.addEventListener("resize", onWinResize);
+
     return () => {
+      clearTimeout(timer);
+      if (ro) ro.disconnect();
+      window.removeEventListener("resize", onWinResize);
       if (debounceTimer.current) clearTimeout(debounceTimer.current);
       map.remove();
       mapInstance.current = null;
