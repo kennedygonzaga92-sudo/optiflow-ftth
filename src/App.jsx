@@ -53,6 +53,8 @@ export default function App() {
         saveOrders([act.order, ...orders]);
       } else if (act.type === "COMPLETE_ORDER" && act.orderId !== undefined) {
         saveOrders(orders.map((o) => (o.id === act.orderId ? { ...o, status: "CONCLUIDA" } : o)));
+      } else if (act.type === "HIGHLIGHT_BOXES") {
+        setImpactedIds(Array.isArray(act.ids) ? act.ids : []);
       } else if (act.type === "CLEAR_HIGHLIGHTS") {
         setImpactedIds([]);
       }

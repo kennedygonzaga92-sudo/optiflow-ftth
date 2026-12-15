@@ -30,6 +30,69 @@ function findMatchingBox(text, boxes = []) {
   return null;
 }
 
+function haversineMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toRad = (v) => (v * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function getCablePoints(cable) {
+  const raw = cable?.points || cable?.coords || cable?.latlngs || [];
+  return raw
+    .map((pt) =>
+      Array.isArray(pt)
+        ? { lat: Number(pt[0]), lng: Number(pt[1]) }
+        : { lat: Number(pt.lat), lng: Number(pt.lng) }
+    )
+    .filter((pt) => Number.isFinite(pt.lat) && Number.isFinite(pt.lng));
+}
+
+function pointAtDistance(points, targetMeters) {
+  if (!points.length) return null;
+  if (points.length === 1 || targetMeters <= 0) return points[0];
+  let acc = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const seg = haversineMeters(points[i].lat, points[i].lng, points[i + 1].lat, points[i + 1].lng);
+    if (acc + seg >= targetMeters) {
+      const ratio = seg > 0 ? (targetMeters - acc) / seg : 0;
+      return {
+        lat: points[i].lat + (points[i + 1].lat - points[i].lat) * ratio,
+        lng: points[i].lng + (points[i + 1].lng - points[i].lng) * ratio,
+      };
+    }
+    acc += seg;
+  }
+  return points[points.length - 1];
+}
+
+function simulateOtdrBreak(meters, cables = [], boxes = []) {
+  const safeMeters = Math.max(1, Number(meters) || 250);
+  const cable = cables[0] || null;
+  const pts = cable ? getCablePoints(cable) : [];
+  const breakPt = pointAtDistance(pts, safeMeters);
+
+  const impacted = boxes
+    .filter((b) => Number.isFinite(Number(b?.lat)) && Number.isFinite(Number(b?.lng)))
+    .filter((b) => {
+      if (!breakPt) return true;
+      return haversineMeters(breakPt.lat, breakPt.lng, Number(b.lat), Number(b.lng)) <= 650;
+    });
+
+  const ids = (impacted.length ? impacted : boxes).map((b) => b.id).filter((id) => id !== undefined);
+  return {
+    meters: safeMeters,
+    cableName: cable?.name || cable?.code || 'Cabo Principal',
+    breakPt,
+    impactedBoxes: impacted.length ? impacted : boxes,
+    impactedIds: ids,
+  };
+}
+
 export function buildNetworkSummary({ boxes = [], cables = [], orders = [], role = 'EXECUCAO' }) {
   const ctos = boxes.filter((b) => String(b?.type || '').toUpperCase() === 'CTO');
   const ceos = boxes.filter((b) => String(b?.type || '').toUpperCase() === 'CEO');
@@ -75,7 +138,30 @@ export function runAiCommand({
   const summary = buildNetworkSummary({ boxes, cables, orders, role });
   const matchedBox = findMatchingBox(norm, boxes);
 
-  // 1. Resumo / status geral da rede (especialmente util para Chefe/Master e Campo)
+  // 0. Simulacao OTDR por comando (ex: "simula rompimento a 250m" ou "otdr 400")
+  if (norm.includes('otdr') || norm.includes('rompimento') || norm.includes('atenuacao') || norm.includes('simula')) {
+    const distMatch = norm.match(/(\d+(?:[.,]\d+)?)\s*m?\b/);
+    const meters = distMatch ? Number(String(distMatch[1]).replace(',', '.')) : 250;
+    const sim = simulateOtdrBreak(meters, cables, boxes);
+    const actions = [{ type: 'HIGHLIGHT_BOXES', ids: sim.impactedIds }];
+    if (sim.breakPt) {
+      actions.push({
+        type: 'FOCUS_TARGET',
+        target: {
+          code: `OTDR ${sim.meters}m`,
+          lat: sim.breakPt.lat,
+          lng: sim.breakPt.lng,
+        },
+      });
+    }
+    return {
+      reply:
+        `OTDR em ${sim.cableName} a ${sim.meters} m: ${sim.impactedBoxes.length} caixa(s) no raio de impacto (destaque aplicado no mapa).`,
+      actions,
+    };
+  }
+
+  // 1. Resumo / status geral da rede
   if (
     norm.includes('resumo') ||
     norm.includes('status') ||
@@ -229,7 +315,7 @@ export function runAiCommand({
 
   return {
     reply:
-      'Comando nao reconhecido ainda. Tente pedir: "resumo da rede", "mostrar cto livre", "focar CTO-01", "nova os vistoria" ou "concluir os".',
+      'Comando nao reconhecido ainda. Tente: "simula rompimento a 250m", "resumo da rede", "mostrar cto livre", "focar CTO-01", "nova os vistoria" ou "concluir os".',
     actions: [],
   };
 }

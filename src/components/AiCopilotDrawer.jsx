@@ -28,7 +28,7 @@ export default function AiCopilotDrawer({
       return [
         { label: 'Resumo Rede', cmd: 'resumo da rede' },
         { label: 'CTOs Livres', cmd: 'mostrar cto livre' },
-        { label: 'Sinal 1:8', cmd: 'calcular sinal 1:8 2 fusoes' },
+        { label: 'OTDR 250m', cmd: 'simula rompimento a 250m' },
         { label: 'Limpar Filtros', cmd: 'limpar filtros' },
       ];
     }
