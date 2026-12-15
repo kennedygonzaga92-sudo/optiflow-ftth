@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { fetchSubscribersPaged, updateBoxUsedPorts } from '../services/ftthService';
 
 const ABNT_COLORS = [
   { num: 1, name: 'Verde', hex: '#22c55e', text: '#052e16' },
@@ -24,7 +25,59 @@ const SPLITTER_LOSS = {
   'NENHUM': 0,
 };
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export default function BoxInspectorDrawer({ box, role, onClose, onUpdateBox }) {
+  const [subsState, setSubsState] = useState({
+    items: [],
+    totalCount: 0,
+    page: 1,
+    totalPages: 1,
+    loading: false,
+    error: null,
+  });
+  const [savingPorts, setSavingPorts] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (!box?.id || !UUID_REGEX.test(String(box.id))) {
+      setSubsState((prev) => ({ ...prev, items: [], totalCount: 0, page: 1, totalPages: 1, error: null }));
+      return () => {
+        active = false;
+      };
+    }
+
+    setSubsState((prev) => ({ ...prev, loading: true, error: null }));
+    fetchSubscribersPaged({ ctoBoxId: box.id, page: subsState.page, pageSize: 20 })
+      .then((res) => {
+        if (!active) return;
+        setSubsState({
+          items: res.items,
+          totalCount: res.totalCount,
+          page: res.page,
+          totalPages: res.totalPages,
+          loading: false,
+          error: null,
+        });
+      })
+      .catch((err) => {
+        if (!active) return;
+        setSubsState((prev) => ({
+          ...prev,
+          loading: false,
+          error: err?.message || 'Erro ao carregar assinantes',
+        }));
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [box?.id, subsState.page]);
+
+  useEffect(() => {
+    setSubsState((prev) => ({ ...prev, page: 1 }));
+  }, [box?.id]);
+
   if (!box || typeof box !== 'object') return null;
 
   try {
@@ -33,7 +86,7 @@ export default function BoxInspectorDrawer({ box, role, onClose, onUpdateBox }) 
 
     const fiberNum = Math.min(12, Math.max(1, Number(box.fiberNumber) || 1));
     const abnt = ABNT_COLORS[fiberNum - 1] || ABNT_COLORS[0];
-    const boxType = String(box.type || 'CTO').toUpperCase();
+    const boxType = String(box.type || box.box_type || 'CTO').toUpperCase();
     const splitter = String(box.splitter || (boxType === 'CTO' ? '1:16' : 'NENHUM'));
     const txPower = Number.isFinite(Number(box.txPowerDbm)) ? Number(box.txPowerDbm) : 3.0;
     const distanceKm = Number.isFinite(Number(box.distanceKm)) ? Number(box.distanceKm) : 1.2;
@@ -47,17 +100,40 @@ export default function BoxInspectorDrawer({ box, role, onClose, onUpdateBox }) 
     const signalLabel = rxDbm >= -23 ? 'Sinal Ótimo' : rxDbm >= -26 ? 'Atenção (Limite)' : 'Crítico (Fora de Padrão)';
 
     const capacity = Number(box.capacity) > 0 ? Number(box.capacity) : 16;
-    const usedPorts = Math.min(capacity, Math.max(0, Number(box.usedPorts) || 0));
+    const usedPorts = Math.min(capacity, Math.max(0, Number(box.usedPorts ?? box.used_ports) || 0));
     const freePorts = Math.max(0, capacity - usedPorts);
 
-    const changeUsedPorts = (delta) => {
-      if (!canEdit || typeof onUpdateBox !== 'function') return;
+    const changeUsedPorts = async (delta) => {
+      if (!canEdit || savingPorts) return;
       const nextUsed = Math.min(capacity, Math.max(0, usedPorts + delta));
-      onUpdateBox({
+      const updatedLocal = {
         ...box,
         usedPorts: nextUsed,
+        used_ports: nextUsed,
         freePorts: Math.max(0, capacity - nextUsed),
-      });
+      };
+
+      if (typeof onUpdateBox === 'function') {
+        onUpdateBox(updatedLocal);
+      }
+
+      if (box?.id && UUID_REGEX.test(String(box.id))) {
+        setSavingPorts(true);
+        try {
+          const saved = await updateBoxUsedPorts(box.id, nextUsed);
+          if (saved && typeof onUpdateBox === 'function') {
+            onUpdateBox({
+              ...updatedLocal,
+              ...saved,
+              freePorts: Math.max(0, capacity - (saved.usedPorts ?? nextUsed)),
+            });
+          }
+        } catch (err) {
+          console.error('[OptiFlow FTTH] Falha ao salvar portas no Supabase:', err);
+        } finally {
+          setSavingPorts(false);
+        }
+      }
     };
 
     const lat = Number.isFinite(Number(box.lat)) ? Number(box.lat) : -6.065;
@@ -127,6 +203,7 @@ export default function BoxInspectorDrawer({ box, role, onClose, onUpdateBox }) 
                 <div style={{ display: 'flex', gap: 6 }}>
                   <button
                     type="button"
+                    disabled={savingPorts}
                     onClick={() => changeUsedPorts(-1)}
                     style={{ background: '#0f172a', border: '1px solid #38bdf8', color: '#38bdf8', borderRadius: 5, padding: '4px 8px', fontWeight: 700, cursor: 'pointer' }}
                   >
@@ -134,6 +211,7 @@ export default function BoxInspectorDrawer({ box, role, onClose, onUpdateBox }) 
                   </button>
                   <button
                     type="button"
+                    disabled={savingPorts}
                     onClick={() => changeUsedPorts(1)}
                     style={{ background: '#0f172a', border: '1px solid #22c55e', color: '#22c55e', borderRadius: 5, padding: '4px 8px', fontWeight: 700, cursor: 'pointer' }}
                   >
@@ -144,6 +222,73 @@ export default function BoxInspectorDrawer({ box, role, onClose, onUpdateBox }) 
             </div>
           </div>
         )}
+
+        <div style={{ background: '#1e293b', padding: 8, borderRadius: 7, marginBottom: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <span style={{ color: '#94a3b8', fontSize: 10, textTransform: 'uppercase', fontWeight: 700 }}>
+              Assinantes na Caixa ({subsState.totalCount})
+            </span>
+            {subsState.loading && <span style={{ color: '#38bdf8', fontSize: 10 }}>Carregando...</span>}
+          </div>
+
+          {subsState.error && (
+            <div style={{ color: '#fca5a5', fontSize: 11, marginBottom: 4 }}>{subsState.error}</div>
+          )}
+
+          {!subsState.loading && subsState.items.length === 0 ? (
+            <div style={{ color: '#94a3b8', fontSize: 11 }}>Nenhum assinante vinculado no banco.</div>
+          ) : (
+            <div style={{ maxHeight: 150, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {subsState.items.map((sub) => (
+                <div
+                  key={sub.id}
+                  style={{
+                    background: '#0f172a',
+                    border: '1px solid #334155',
+                    borderRadius: 5,
+                    padding: '5px 7px',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    fontSize: 11,
+                  }}
+                >
+                  <div>
+                    <strong style={{ color: '#f8fafc' }}>{sub.full_name}</strong>
+                    <div style={{ color: '#94a3b8', fontSize: 10 }}>
+                      {sub.port_number ? `Porta ${sub.port_number}` : 'Sem porta'} • {sub.onu_serial || 'Sem ONU'}
+                    </div>
+                  </div>
+                  <span style={{ color: '#38bdf8', fontSize: 10, fontWeight: 700 }}>{sub.status || 'ATIVO'}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {subsState.totalPages > 1 && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, fontSize: 11 }}>
+              <button
+                type="button"
+                disabled={subsState.page <= 1 || subsState.loading}
+                onClick={() => setSubsState((prev) => ({ ...prev, page: Math.max(1, prev.page - 1) }))}
+                style={{ background: '#0f172a', border: '1px solid #475569', color: '#e2e8f0', borderRadius: 4, padding: '2px 8px', cursor: 'pointer' }}
+              >
+                Anterior
+              </button>
+              <span style={{ color: '#94a3b8' }}>
+                Pág. {subsState.page} / {subsState.totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={subsState.page >= subsState.totalPages || subsState.loading}
+                onClick={() => setSubsState((prev) => ({ ...prev, page: Math.min(prev.totalPages, prev.page + 1) }))}
+                style={{ background: '#0f172a', border: '1px solid #475569', color: '#e2e8f0', borderRadius: 4, padding: '2px 8px', cursor: 'pointer' }}
+              >
+                Próxima
+              </button>
+            </div>
+          )}
+        </div>
 
         <a
           href={mapsUrl}

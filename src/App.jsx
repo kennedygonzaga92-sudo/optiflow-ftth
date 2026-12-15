@@ -88,13 +88,17 @@ export default function App() {
   const canEdit = roleUpper === 'MASTER' || roleUpper === 'CHEFE';
   const effectiveMode = roleUpper === 'FUNCIONARIO' ? 'EXECUCAO' : mode;
 
-  const handleMapClick = (lat, lng) => {
-    if (!canEdit) return;
+  const handleMapClick = (latlng) => {
+    if (!canEdit || !latlng) return;
+    const lat = Number(latlng.lat);
+    const lng = Number(latlng.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
     if (toolMode === 'ADD_POLE') {
       setPoles((p) => [...p, { id: `pst-${Date.now()}`, folderId: targetFolder.id, code: `PST-${Math.floor(100 + Math.random() * 899)}`, lat, lng, status: mode }]);
     } else if (toolMode === 'ADD_CTO' || toolMode === 'ADD_CEO') {
       const type = toolMode === 'ADD_CTO' ? 'CTO' : 'CEO';
-      setBoxes((b) => [...b, { id: `box-${Date.now()}`, folderId: targetFolder.id, type, code: `${type}-${Math.floor(100 + Math.random() * 899)}`, lat, lng, status: mode, freePorts: type === 'CTO' ? 8 : 0 }]);
+      setBoxes((b) => [...b, { id: `box-${Date.now()}`, folderId: targetFolder.id, type, code: `${type}-${Math.floor(100 + Math.random() * 899)}`, lat, lng, status: mode, capacity: 16, usedPorts: 0, freePorts: type === 'CTO' ? 16 : 0 }]);
     } else if (toolMode === 'DRAW_CABLE') {
       setDraftCoords((d) => [...d, [lat, lng]]);
     }

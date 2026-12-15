@@ -1,6 +1,7 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { fetchBoxesInBounds } from '../services/ftthService';
 
 export default function NetworkMap({
   poles = [],
@@ -10,12 +11,37 @@ export default function NetworkMap({
   draftCoords = [],
   impactedIds = [],
   focusTarget = null,
+  syncViewportBoxes = false,
+  onViewportBoxesChange,
   onMapClick,
   onSelectBox,
 }) {
   const mapRef = useRef(null);
   const mapInstance = useRef(null);
   const layerGroup = useRef(null);
+  const debounceTimer = useRef(null);
+  const [remoteBoxes, setRemoteBoxes] = useState([]);
+
+  const loadBoxesForCurrentView = useCallback(async () => {
+    const map = mapInstance.current;
+    if (!map || !syncViewportBoxes) return;
+
+    const b = map.getBounds();
+    const bounds = {
+      north: b.getNorth(),
+      south: b.getSouth(),
+      east: b.getEast(),
+      west: b.getWest(),
+    };
+
+    try {
+      const rows = await fetchBoxesInBounds(bounds);
+      setRemoteBoxes(rows);
+      onViewportBoxesChange?.(rows);
+    } catch (err) {
+      console.error('[OptiFlow FTTH] Erro ao buscar caixas por área:', err);
+    }
+  }, [syncViewportBoxes, onViewportBoxesChange]);
 
   useEffect(() => {
     if (!mapRef.current || mapInstance.current) return;
@@ -28,7 +54,36 @@ export default function NetworkMap({
     map.on('click', (e) => onMapClick?.(e.latlng));
     mapInstance.current = map;
     layerGroup.current = group;
+
+    return () => {
+      if (debounceTimer.current) clearTimeout(debounceTimer.current);
+      map.remove();
+      mapInstance.current = null;
+      layerGroup.current = null;
+    };
   }, [onMapClick]);
+
+  useEffect(() => {
+    const map = mapInstance.current;
+    if (!map || !syncViewportBoxes) return;
+
+    const scheduleFetch = () => {
+      if (debounceTimer.current) clearTimeout(debounceTimer.current);
+      debounceTimer.current = setTimeout(() => {
+        loadBoxesForCurrentView();
+      }, 250);
+    };
+
+    loadBoxesForCurrentView();
+    map.on('moveend', scheduleFetch);
+    map.on('zoomend', scheduleFetch);
+
+    return () => {
+      map.off('moveend', scheduleFetch);
+      map.off('zoomend', scheduleFetch);
+      if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    };
+  }, [syncViewportBoxes, loadBoxesForCurrentView]);
 
   useEffect(() => {
     if (!mapInstance.current || !focusTarget) return;
@@ -49,17 +104,19 @@ export default function NetworkMap({
       }).bindTooltip(p.code || 'Poste').addTo(group);
     });
 
+    const activeBoxes = syncViewportBoxes ? remoteBoxes : boxes;
     const alertSet = new Set(impactedIds || []);
-    boxes.forEach((b) => {
-      if (typeof b.lat !== 'number') return;
+    activeBoxes.forEach((b) => {
+      if (typeof b.lat !== 'number' || typeof b.lng !== 'number') return;
+      const boxKind = b.type || b.box_type || 'CTO';
       const isHit = alertSet.has(b.id);
       const m = L.circleMarker([b.lat, b.lng], {
         radius: isHit ? 10 : 7,
         color: isHit ? '#ef4444' : '#fff',
         weight: isHit ? 3 : 1.5,
-        fillColor: isHit ? '#dc2626' : (b.type === 'CEO' ? '#a855f7' : '#10b981'),
+        fillColor: isHit ? '#dc2626' : (boxKind === 'CEO' ? '#a855f7' : '#10b981'),
         fillOpacity: 0.95,
-      }).bindTooltip(`${b.code} [${b.type}]${isHit ? ' • AFETADA OTDR' : ''}`).addTo(group);
+      }).bindTooltip(`${b.code} [${boxKind}]${isHit ? ' • AFETADA OTDR' : ''}`).addTo(group);
       m.on('click', (ev) => {
         L.DomEvent.stopPropagation(ev);
         onSelectBox?.(b);
@@ -76,7 +133,7 @@ export default function NetworkMap({
     if (draftCoords?.length >= 1) {
       L.polyline(draftCoords, { color: '#22d3ee', weight: 2, dashArray: '6 4' }).addTo(group);
     }
-  }, [poles, boxes, cables, draftCoords, impactedIds, toolMode, onSelectBox]);
+  }, [poles, boxes, remoteBoxes, syncViewportBoxes, cables, draftCoords, impactedIds, toolMode, onSelectBox]);
 
   const handleLocateMe = () => {
     if (!navigator.geolocation || !mapInstance.current) return;

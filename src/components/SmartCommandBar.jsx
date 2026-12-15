@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { fetchSubscribersPaged } from '../services/ftthService';
 
 export default function SmartCommandBar({
   role,
@@ -15,41 +16,168 @@ export default function SmartCommandBar({
   onQuickOrder,
 }) {
   const [query, setQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [searchResults, setSearchResults] = useState([]);
+  const [searchInfo, setSearchInfo] = useState('');
+
   const roleUpper = String(role || 'FUNCIONARIO').toUpperCase();
 
-  const ctos = boxes.filter((b) => b.type === 'CTO');
+  const ctos = boxes.filter((b) => (b.type || b.box_type) === 'CTO');
   const totalPorts = ctos.reduce((acc, b) => acc + (Number(b.capacity) || 16), 0);
-  const usedPorts = ctos.reduce((acc, b) => acc + (Number(b.usedPorts) || 0), 0);
+  const usedPorts = ctos.reduce((acc, b) => acc + (Number(b.usedPorts ?? b.used_ports) || 0), 0);
   const freePorts = Math.max(0, totalPorts - usedPorts);
   const openOrders = orders.filter((o) => o.status !== 'CONCLUIDA').length;
 
-  const handleSearch = (e) => {
+  const handleSelectSubscriber = (sub) => {
+    if (typeof sub.lat === 'number' && typeof sub.lng === 'number') {
+      onLocateItem?.({
+        ...sub,
+        code: sub.full_name || sub.external_code || 'Assinante',
+        type: 'SUBSCRIBER',
+      });
+      return;
+    }
+    if (sub.cto_box_id) {
+      const parentBox = boxes.find((b) => String(b.id) === String(sub.cto_box_id));
+      if (parentBox) {
+        onLocateItem?.(parentBox);
+      }
+    }
+  };
+
+  const handleSearch = async (e) => {
     e.preventDefault();
-    const q = query.trim().toLowerCase();
-    if (!q) return;
+    const raw = query.trim();
+    const q = raw.toLowerCase();
+    if (!q) {
+      setSearchResults([]);
+      setSearchInfo('');
+      return;
+    }
+
     const foundBox = boxes.find(
       (b) => String(b.code || '').toLowerCase().includes(q) || String(b.notes || '').toLowerCase().includes(q)
     );
     if (foundBox) {
+      setSearchResults([]);
+      setSearchInfo('');
       onLocateItem?.(foundBox);
       return;
     }
+
     const foundPole = poles.find((p) => String(p.code || '').toLowerCase().includes(q));
-    if (foundPole) onLocateItem?.(foundPole);
+    if (foundPole) {
+      setSearchResults([]);
+      setSearchInfo('');
+      onLocateItem?.(foundPole);
+      return;
+    }
+
+    setSearching(true);
+    setSearchInfo('');
+    try {
+      const res = await fetchSubscribersPaged({ page: 1, pageSize: 8, search: raw });
+      setSearchResults(res.items || []);
+      setSearchInfo(
+        res.totalCount > 0
+          ? `${res.totalCount} assinante(s) encontrado(s)`
+          : 'Nenhum assinante ou elemento encontrado'
+      );
+      if (res.items && res.items.length === 1) {
+        handleSelectSubscriber(res.items[0]);
+      }
+    } catch (err) {
+      console.error('[OptiFlow FTTH] Erro na busca de assinantes:', err);
+      setSearchResults([]);
+      setSearchInfo('Erro ao consultar assinantes no banco');
+    } finally {
+      setSearching(false);
+    }
   };
 
   return (
-    <div style={{ background: '#0b1220', borderBottom: '1px solid #1e293b', padding: '8px 14px', display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
-      <form onSubmit={handleSearch} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+    <div style={{ position: 'relative', background: '#0b1220', borderBottom: '1px solid #1e293b', padding: '8px 14px', display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
+      <form onSubmit={handleSearch} style={{ display: 'flex', gap: 6, alignItems: 'center', position: 'relative' }}>
         <input
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Buscar CTO, CEO ou Poste..."
-          style={{ background: '#0f172a', border: '1px solid #334155', color: '#f8fafc', borderRadius: 6, padding: '5px 10px', width: 210, fontSize: 12 }}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            if (!e.target.value.trim()) {
+              setSearchResults([]);
+              setSearchInfo('');
+            }
+          }}
+          placeholder="Buscar CTO, Poste, Assinante ou ONU..."
+          style={{ background: '#0f172a', border: '1px solid #334155', color: '#f8fafc', borderRadius: 6, padding: '5px 10px', width: 245, fontSize: 12 }}
         />
-        <button type="submit" style={{ background: '#0284c7', color: '#fff', border: 'none', borderRadius: 6, padding: '5px 10px', fontWeight: 700, cursor: 'pointer' }}>
-          Ir
+        <button
+          type="submit"
+          disabled={searching}
+          style={{ background: '#0284c7', color: '#fff', border: 'none', borderRadius: 6, padding: '5px 10px', fontWeight: 700, cursor: 'pointer' }}
+        >
+          {searching ? '...' : 'Ir'}
         </button>
+
+        {(searchResults.length > 0 || searchInfo) && (
+          <div
+            style={{
+              position: 'absolute',
+              top: '115%',
+              left: 0,
+              width: 340,
+              maxWidth: '90vw',
+              background: '#0f172a',
+              border: '1px solid #38bdf8',
+              borderRadius: 8,
+              padding: 8,
+              zIndex: 2000,
+              boxShadow: '0 10px 25px rgba(0,0,0,0.45)',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, fontSize: 11, color: '#94a3b8' }}>
+              <span>{searchInfo}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchResults([]);
+                  setSearchInfo('');
+                }}
+                style={{ background: 'transparent', border: 'none', color: '#cbd5e1', cursor: 'pointer', fontWeight: 700 }}
+              >
+                ✕
+              </button>
+            </div>
+            {searchResults.map((sub) => (
+              <button
+                key={sub.id}
+                type="button"
+                onClick={() => {
+                  handleSelectSubscriber(sub);
+                  setSearchResults([]);
+                  setSearchInfo('');
+                }}
+                style={{
+                  width: '100%',
+                  textAlign: 'left',
+                  background: '#1e293b',
+                  border: '1px solid #334155',
+                  borderRadius: 6,
+                  padding: '6px 8px',
+                  marginBottom: 4,
+                  color: '#f8fafc',
+                  cursor: 'pointer',
+                  fontSize: 11,
+                }}
+              >
+                <div style={{ fontWeight: 700 }}>{sub.full_name}</div>
+                <div style={{ color: '#94a3b8', fontSize: 10 }}>
+                  {sub.external_code ? `Cód: ${sub.external_code} • ` : ''}
+                  {sub.onu_serial || 'Sem ONU'} • {sub.address || sub.neighborhood || ''}
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
       </form>
 
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', color: '#cbd5e1', flexWrap: 'wrap' }}>
