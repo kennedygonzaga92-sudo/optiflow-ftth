@@ -5,6 +5,7 @@ import FolderLayerSidebar from './components/FolderLayerSidebar';
 import RoleWorkspaceBanner from './components/RoleWorkspaceBanner';
 import SmartCommandBar from './components/SmartCommandBar';
 import FieldOpsDrawer from './components/FieldOpsDrawer';
+import AiCopilotDrawer from './components/AiCopilotDrawer';
 import BoxInspectorDrawer from './components/BoxInspectorDrawer';
 import { buildDemoNetwork, exportNetworkToKml } from './utils/demoAndKml';
 import NetworkMap from './components/NetworkMap';
@@ -37,6 +38,26 @@ export default function App() {
   const [orders, setOrders] = useState(() => {
     try { return JSON.parse(localStorage.getItem('optiflow_orders') || '[]'); } catch { return []; }
   });
+
+
+  const handleCopilotActions = useCallback((actions = []) => {
+    for (const act of actions) {
+      if (!act || !act.type) continue;
+      if (act.type === "SET_ONLY_FREE_PORTS") {
+        setOnlyFreePorts(Boolean(act.value));
+      } else if (act.type === "SELECT_BOX") {
+        setSelectedItem(act.box || null);
+      } else if (act.type === "FOCUS_TARGET" && act.target) {
+        setFocusTarget({ ...act.target, _ts: Date.now() });
+      } else if (act.type === "CREATE_ORDER" && act.order) {
+        saveOrders([act.order, ...orders]);
+      } else if (act.type === "COMPLETE_ORDER" && act.orderId !== undefined) {
+        saveOrders(orders.map((o) => (o.id === act.orderId ? { ...o, status: "CONCLUIDA" } : o)));
+      } else if (act.type === "CLEAR_HIGHLIGHTS") {
+        setImpactedIds([]);
+      }
+    }
+  }, [orders, saveOrders]);
 
   const targetFolder = folders.find((f) => f.id === selectedFolderId && f.parentId) || folders.find((f) => f.parentId) || folders[0];
 
@@ -292,6 +313,13 @@ export default function App() {
                   <OtdrPanel cables={vCables} boxes={vBoxes} onHighlightBoxes={setImpactedIds} />
         <div className="optiflow-sidebar">
           <FolderLayerSidebar folders={folders} selectedFolderId={selectedFolderId} onSelectFolder={setSelectedFolderId} onAddFolder={(name, parentId) => setFolders((p) => [...p, { id: 'fld-' + Date.now(), name, parentId }])} layers={layers} onToggleLayer={(k) => setLayers((p) => ({ ...p, [k]: !p[k] }))} canEdit={canEdit} />
+          <AiCopilotDrawer
+            role={user.role}
+            boxes={vBoxes.length ? vBoxes : boxes}
+            cables={vCables.length ? vCables : cables}
+            orders={orders}
+            onExecuteActions={handleCopilotActions}
+          />
           <FieldOpsDrawer
             role={user.role}
             orders={orders}
