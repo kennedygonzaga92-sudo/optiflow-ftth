@@ -65,7 +65,11 @@ export default function AiCopilotDrawer({
   return (
     <div
       style={{
-        padding: 10,
+        boxSizing: 'border-box',
+        width: '100%',
+        maxWidth: '100%',
+        overflowX: 'hidden',
+        padding: '10px 12px',
         borderTop: '1px solid #1e293b',
         borderBottom: '1px solid #1e293b',
         background: '#08101e',
@@ -76,10 +80,11 @@ export default function AiCopilotDrawer({
       <div
         style={{
           display: 'flex',
+          flexWrap: 'wrap',
           alignItems: 'center',
           justifyContent: 'space-between',
           marginBottom: 6,
-          gap: 6,
+          gap: 4,
         }}
       >
         <span

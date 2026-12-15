@@ -303,12 +303,12 @@ export default function App() {
       />
 <style>{`
         .optiflow-workspace { flex: 1; display: flex; overflow: hidden; min-height: 0; }
-        .optiflow-sidebar { display: flex; flex-direction: column; width: 245px; flex-shrink: 0; background: #0f172a; border-right: 1px solid #1e293b; overflow-y: auto; }
+        .optiflow-sidebar { box-sizing: border-box; display: flex; flex-direction: column; width: 256px; flex-shrink: 0; background: #0f172a; border-right: 1px solid #1e293b; overflow-x: hidden; overflow-y: auto; }
         .optiflow-main { flex: 1; position: relative; min-width: 0; min-height: 360px; }
         .optiflow-inspector { width: 250px; flex-shrink: 0; background: #0f172a; border-left: 1px solid #1e293b; padding: 14px; font-size: 12px; overflow-y: auto; }
         @media (max-width: 768px) {
           .optiflow-workspace { flex-direction: column; overflow-y: auto; }
-          .optiflow-sidebar { width: 100%; max-height: 260px; border-right: none; border-bottom: 1px solid #1e293b; }
+          .optiflow-sidebar { width: 100%; max-height: 360px; border-right: none; border-bottom: 1px solid #1e293b; }
           .optiflow-main { flex: none; width: 100%; height: 60vh; min-height: 360px; }
           .optiflow-inspector { width: 100%; border-left: none; border-top: 1px solid #1e293b; }
         }
