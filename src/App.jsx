@@ -278,7 +278,25 @@ export default function App() {
       />
       <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
                   <OtdrPanel cables={vCables} boxes={vBoxes} onHighlightBoxes={setImpactedIds} />
-        <FolderLayerSidebar folders={folders} selectedFolderId={selectedFolderId} onSelectFolder={setSelectedFolderId} onAddFolder={(name, parentId) => setFolders((p) => [...p, { id: 'fld-' + Date.now(), name, parentId }])} layers={layers} onToggleLayer={(k) => setLayers((p) => ({ ...p, [k]: !p[k] }))} canEdit={canEdit} />
+        <div style={{ display: 'flex', flexDirection: 'column', width: 245, background: '#0f172a', borderRight: '1px solid #1e293b', overflowY: 'auto' }}>
+          <FolderLayerSidebar folders={folders} selectedFolderId={selectedFolderId} onSelectFolder={setSelectedFolderId} onAddFolder={(name, parentId) => setFolders((p) => [...p, { id: 'fld-' + Date.now(), name, parentId }])} layers={layers} onToggleLayer={(k) => setLayers((p) => ({ ...p, [k]: !p[k] }))} canEdit={canEdit} />
+          <FieldOpsDrawer
+            role={user.role}
+            orders={orders}
+            boxes={vBoxes.length ? vBoxes : boxes}
+            onCreateOrder={(newOrder) => saveOrders([newOrder, ...orders])}
+            onCompleteOrder={(id) => saveOrders(orders.map((o) => (o.id === id ? { ...o, status: 'CONCLUIDA' } : o)))}
+            onFocusBox={(target) => {
+              if (!target) return;
+              setFocusTarget({
+                ...target,
+                lat: Number(target.lat ?? -6.067),
+                lng: Number(target.lng ?? -49.902),
+                _ts: Date.now(),
+              });
+            }}
+          />
+        </div>
         <main style={{ flex: 1, position: 'relative' }}>
           {canEdit && (
             <div style={{ position: 'absolute', top: 12, left: 12, zIndex: 500, display: 'flex', gap: 6, background: '#0f172a', padding: 6, borderRadius: 8, border: '1px solid #334155' }}>
