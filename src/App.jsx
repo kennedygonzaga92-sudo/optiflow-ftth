@@ -38,6 +38,8 @@ export default function App() {
     try { return JSON.parse(localStorage.getItem('optiflow_orders') || '[]'); } catch { return []; }
   });
 
+  const targetFolder = folders.find((f) => f.id === selectedFolderId && f.parentId) || folders.find((f) => f.parentId) || folders[0];
+
   useEffect(() => {
     if (!user) return;
     let active = true;
@@ -161,7 +163,6 @@ export default function App() {
     return s;
   }, [folders, selectedFolderId]);
 
-  const targetFolder = folders.find((f) => f.id === selectedFolderId && f.parentId) || folders.find((f) => f.parentId) || folders[0];
   const roleUpper = String(user?.role || '').toUpperCase();
   const canEdit = roleUpper === 'MASTER' || roleUpper === 'CHEFE';
   const effectiveMode = roleUpper === 'FUNCIONARIO' ? 'EXECUCAO' : mode;
