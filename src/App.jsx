@@ -311,7 +311,7 @@ export default function App() {
         </div>
         <main className="optiflow-main">
           {canEdit && (
-            <div style={{ position: 'absolute', top: 12, left: 12, zIndex: 500, display: 'flex', gap: 6, background: '#0f172a', padding: 6, borderRadius: 8, border: '1px solid #334155' }}>
+            <div style={{ position: 'absolute', top: 12, left: 54, zIndex: 500, display: 'flex', gap: 6, background: '#0f172a', padding: 6, borderRadius: 8, border: '1px solid #334155' }}>
               {[['INSPECT', 'Ver'], ['ADD_POLE', '+ Poste'], ['ADD_CEO', '+ CEO'], ['ADD_CTO', '+ CTO'], ['DRAW_CABLE', '+ Cabo']].map(([m, lbl]) => (
                 <button key={m} onClick={() => { setToolMode(m); if (m !== 'DRAW_CABLE') setDraftCoords([]); }} style={{ padding: '5px 8px', borderRadius: 6, border: 'none', background: toolMode === m ? '#0284c7' : '#1e293b', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>{lbl}</button>
               ))}
