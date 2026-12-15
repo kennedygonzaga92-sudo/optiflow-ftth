@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { authenticateUser } from './data/authStore';
 import { SEED_BOXES, SEED_CABLES, SEED_FOLDERS, SEED_POLES } from './data/seedNetwork';
 import FolderLayerSidebar from './components/FolderLayerSidebar';
@@ -11,7 +11,7 @@ import NetworkMap from './components/NetworkMap';
 import OtdrPanel from './components/OtdrPanel';
 import OpticalPanel from './components/OpticalPanel';
 import { calcMeters, parseKmlOrKmz } from './engine/kmlImporter';
-import { createFiberCable, createNetworkBox, fetchBoxesInBounds, fetchFiberCables } from './services/ftthService';
+import { createFiberCable, createNetworkBox, fetchBoxesInBounds, fetchFiberCables, fetchSubscribersPaged } from './services/ftthService';
 
 export default function App() {
   const [user, setUser] = useState(() => {
@@ -83,6 +83,37 @@ export default function App() {
       active = false;
     };
   }, [user]);
+
+  const [subscriberMatches, setSubscriberMatches] = useState([]);
+  const [subscriberTotal, setSubscriberTotal] = useState(0);
+
+  const syncViewportBoxes = useCallback(async (bounds) => {
+    if (!bounds) return;
+    try {
+      const remoteBoxes = await fetchBoxesInBounds(bounds);
+      if (!Array.isArray(remoteBoxes) || !remoteBoxes.length) return;
+      setBoxes((prev) => {
+        const seen = new Set(prev.map((x) => String(x.id)));
+        const mapped = remoteBoxes
+          .filter((rb) => !seen.has(String(rb.id)))
+          .map((rb) => ({
+            ...rb,
+            folderId: rb.folderId || targetFolder?.id || 'fld-pa',
+            status: rb.status || 'EXECUCAO',
+            freePorts: Math.max(0, (Number(rb.capacity) || 16) - (Number(rb.usedPorts ?? rb.used_ports) || 0)),
+          }));
+        return mapped.length ? [...prev, ...mapped] : prev;
+      });
+    } catch (_) {}
+  }, [targetFolder?.id]);
+
+  const handleSearchSubscribersPaged = useCallback(async (term = '', ctoBoxId = null) => {
+    try {
+      const res = await fetchSubscribersPaged({ page: 1, pageSize: 20, search: term, ctoBoxId });
+      setSubscriberMatches(res.items || []);
+      setSubscriberTotal(res.totalCount || 0);
+    } catch (_) {}
+  }, []);
 
   const saveOrders = (next) => {
     setOrders(next);
@@ -265,7 +296,7 @@ export default function App() {
               {toolMode === 'DRAW_CABLE' && draftCoords.length >= 2 && <button onClick={saveDraftCable} style={{ padding: '5px 8px', borderRadius: 6, border: 'none', background: '#16a34a', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>Salvar Cabo ({draftCoords.length})</button>}
             </div>
           )}
-          <NetworkMap poles={layers.poles ? vPoles : []} boxes={vBoxes} cables={layers.cables ? vCables : []} toolMode={toolMode} draftCoords={draftCoords} impactedIds={impactedIds} focusTarget={focusTarget} onMapClick={handleMapClick} onSelectBox={setSelectedItem} />
+          <NetworkMap poles={layers.poles ? vPoles : []} boxes={vBoxes} cables={layers.cables ? vCables : []} toolMode={toolMode} draftCoords={draftCoords} impactedIds={impactedIds} focusTarget={focusTarget} onMapClick={handleMapClick} onSelectBox={setSelectedItem}  onViewportChange={syncViewportBoxes} />
         </main>
         {selectedItem && (
           <aside style={{ width: 250, background: '#0f172a', borderLeft: '1px solid #1e293b', padding: 14, fontSize: 12 }}>
