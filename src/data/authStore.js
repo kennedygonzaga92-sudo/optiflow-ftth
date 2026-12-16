@@ -95,6 +95,88 @@ async function buildSupabaseSessionUser(authUser) {
   };
 }
 
+
+export async function registerMasterAccount({ name, username, password, role = 'MASTER' }) {
+  const cleanName = String(name || '').trim();
+  const cleanUsername = String(username || '').trim();
+  const cleanPassword = String(password || '');
+  const normalizedRole = ['MASTER', 'CHEFE', 'FUNCIONARIO'].includes(String(role || '').toUpperCase())
+    ? String(role).toUpperCase()
+    : 'MASTER';
+
+  if (!cleanUsername || !cleanPassword) {
+    return { user: null, error: 'Informe usuário/e-mail e senha para criar o acesso.' };
+  }
+  if (cleanPassword.length < 3) {
+    return { user: null, error: 'A senha deve ter pelo menos 3 caracteres.' };
+  }
+
+  const users = getUsers();
+  const exists = users.some(
+    (u) => String(u.username || '').toLowerCase() === cleanUsername.toLowerCase()
+  );
+  if (exists) {
+    return { user: null, error: 'Este usuário já está cadastrado.' };
+  }
+
+  const route =
+    normalizedRole === 'FUNCIONARIO'
+      ? '/funcionario'
+      : normalizedRole === 'CHEFE'
+      ? '/chefe'
+      : '/master';
+
+  const displayName =
+    cleanName ||
+    cleanUsername
+      .split('@')[0]
+      .replace(/[._-]+/g, ' ')
+      .replace(/\w/g, (ch) => ch.toUpperCase());
+
+  let supabaseUser = null;
+  if (hasSupabaseConfig() && cleanUsername.includes('@')) {
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email: cleanUsername,
+        password: cleanPassword,
+        options: {
+          data: {
+            full_name: displayName,
+            role: normalizedRole.toLowerCase(),
+          },
+        },
+      });
+      if (error) {
+        return { user: null, error: error.message || 'Falha ao cadastrar conta no Supabase.' };
+      }
+      supabaseUser = data?.user || null;
+    } catch {
+      // se falhar a rede/supabase, mantém cadastro local como contingência
+    }
+  }
+
+  const newUser = {
+    id: supabaseUser?.id || `u_${Date.now()}`,
+    username: cleanUsername,
+    password: cleanPassword,
+    name: displayName,
+    role: normalizedRole,
+    route,
+  };
+
+  const updatedUsers = [...users, newUser];
+  try {
+    localStorage.setItem(KEY, JSON.stringify(updatedUsers));
+  } catch {
+    return { user: null, error: 'Não foi possível salvar o novo usuário no armazenamento local.' };
+  }
+
+  return {
+    user: { ...newUser, provider: supabaseUser ? 'supabase' : 'local' },
+    error: null,
+  };
+}
+
 export async function signInMasterAccount(identifier, password) {
   const cleanId = String(identifier || '').trim();
   const cleanPwd = String(password || '');
