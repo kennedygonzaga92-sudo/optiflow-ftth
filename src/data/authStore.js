@@ -131,7 +131,7 @@ export async function registerMasterAccount({ name, username, password, role = '
     cleanUsername
       .split('@')[0]
       .replace(/[._-]+/g, ' ')
-      .replace(/\w/g, (ch) => ch.toUpperCase());
+      .replace(/(^|\s)\S/g, (ch) => ch.toUpperCase());
 
   let supabaseUser = null;
   if (hasSupabaseConfig() && cleanUsername.includes('@')) {
