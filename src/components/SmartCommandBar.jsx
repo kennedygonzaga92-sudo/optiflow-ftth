@@ -26,6 +26,11 @@ export default function SmartCommandBar({
   const roleUpper = String(role || 'FUNCIONARIO').toUpperCase();
 
   const summary = summarizeNetwork({ poles, boxes, cables });
+  const sliceSummary = {
+    totalKm: summary.totalKm,
+    boxesCount: Array.isArray(boxes) ? boxes.length : 0,
+    freePorts: summary.freePorts,
+  };
   const totalPorts = summary.totalCapacity;
   const freePorts = summary.freePorts;
   const totalKm = summary.totalKm;
