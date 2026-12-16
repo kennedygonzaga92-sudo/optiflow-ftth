@@ -35,7 +35,7 @@ export default function App() {
     return Array.from(map.values());
   });
   const [selectedFolderId, setSelectedFolderId] = useState(() => (
-    TAUBATE_PINHAL_FOLDERS.some((x) => x.id === 'fld-taubate-master') ? 'fld-taubate-master' : 'fld-pa'
+    TAUBATE_PINHAL_FOLDERS.some((x) => x.id === 'fld-taubate-master') ? 'fld-taubate-master' : 'fld-taubate-master'
   ));
   const [mode, setMode] = useState('EXECUCAO');
   const [layers, setLayers] = useState({ poles: true, cables: true, ceo: true, cto: true, freePortsOnly: false });
@@ -68,9 +68,17 @@ export default function App() {
       } else if (act.type === "FOCUS_TARGET" && act.target) {
         setFocusTarget({ ...act.target, _ts: Date.now() });
       } else if (act.type === "CREATE_ORDER" && act.order) {
-        saveOrders([act.order, ...orders]);
+        setOrders((prev) => {
+          const next = [act.order, ...prev];
+          try { localStorage.setItem('optiflow_orders', JSON.stringify(next)); } catch {}
+          return next;
+        });
       } else if (act.type === "COMPLETE_ORDER" && act.orderId !== undefined) {
-        saveOrders(orders.map((o) => (o.id === act.orderId ? { ...o, status: "CONCLUIDA" } : o)));
+        setOrders((prev) => {
+          const next = prev.map((o) => (o.id === act.orderId ? { ...o, status: "CONCLUIDA" } : o));
+          try { localStorage.setItem('optiflow_orders', JSON.stringify(next)); } catch {}
+          return next;
+        });
       } else if (act.type === "OPEN_MAPS_ROUTE" && Number.isFinite(Number(act.lat)) && Number.isFinite(Number(act.lng))) {
         const url = `https://www.google.com/maps/search/?api=1&query=${Number(act.lat)},${Number(act.lng)}`;
         window.open(url, "_blank", "noopener,noreferrer");
@@ -80,7 +88,7 @@ export default function App() {
         setImpactedIds([]);
       }
     }
-  }, [orders, saveOrders]);
+  }, []);
 
   const [selectedMunicipality, setSelectedMunicipality] = useState('ALL');
   const targetFolder = folders.find((f) => f.id === selectedFolderId && f.parentId) || folders.find((f) => f.parentId) || folders[0];
@@ -95,7 +103,7 @@ export default function App() {
           const seen = new Set(prev.map((x) => String(x.id)));
           const mapped = remoteBoxes.map((rb) => ({
             ...rb,
-            folderId: rb.folderId || targetFolder?.id || 'fld-pa',
+            folderId: rb.folderId || targetFolder?.id || 'fld-taubate-master',
             status: rb.status || 'EXECUCAO',
             freePorts: Math.max(0, (Number(rb.capacity) || 16) - (Number(rb.usedPorts ?? rb.used_ports) || 0)),
           }));
@@ -115,7 +123,7 @@ export default function App() {
               : [];
             return {
               ...rc,
-              folderId: rc.folderId || targetFolder?.id || 'fld-pa',
+              folderId: rc.folderId || targetFolder?.id || 'fld-taubate-master',
               status: rc.status || 'EXECUCAO',
               coords: Array.isArray(rc.coords) && rc.coords.length ? rc.coords : geoCoords,
               meters: Number(rc.length_meters ?? rc.meters) || 0,
@@ -143,7 +151,7 @@ export default function App() {
           .filter((rb) => !seen.has(String(rb.id)))
           .map((rb) => ({
             ...rb,
-            folderId: rb.folderId || targetFolder?.id || 'fld-pa',
+            folderId: rb.folderId || targetFolder?.id || 'fld-taubate-master',
             status: rb.status || 'EXECUCAO',
             freePorts: Math.max(0, (Number(rb.capacity) || 16) - (Number(rb.usedPorts ?? rb.used_ports) || 0)),
           }));
@@ -164,7 +172,7 @@ export default function App() {
     setPoles((prev) => [...prev.filter((x) => !String(x.id).startsWith('p-demo-')), ...taggedPoles]);
     setBoxes((prev) => [...prev.filter((x) => !String(x.id).startsWith('b-demo-')), ...taggedBoxes]);
     setCables((prev) => [...prev.filter((x) => !String(x.id).startsWith('c-demo-')), ...taggedCables]);
-    setFocusTarget({ lat: -6.065, lng: -49.899, _ts: Date.now() });
+    setFocusTarget({ lat: -23.0226, lng: -45.5558, _ts: Date.now() });
   };
 
   const handleExportJson = () => {
@@ -268,9 +276,10 @@ export default function App() {
     } catch (err) { setError(err.message); }
   };
 
+  const effectiveFreePortsOnly = Boolean(onlyFreePorts || layers.freePortsOnly);
   const munFiltered = filterNetworkByMunicipality({ folders, poles, boxes, cables }, selectedMunicipality);
   const vPoles = munFiltered.poles.filter((x) => activeIds.has(x.folderId) && x.status === effectiveMode);
-  const vBoxes = munFiltered.boxes.filter((x) => activeIds.has(x.folderId) && x.status === effectiveMode && (x.type === 'CEO' ? layers.ceo : layers.cto) && (!layers.freePortsOnly || x.freePorts > 0));
+  const vBoxes = munFiltered.boxes.filter((x) => activeIds.has(x.folderId) && x.status === effectiveMode && (x.type === 'CEO' ? layers.ceo : layers.cto) && (!effectiveFreePortsOnly || Number(x.freePorts ?? 0) > 0));
   const vCables = munFiltered.cables.filter((x) => activeIds.has(x.folderId) && x.status === effectiveMode);
 
   if (!user) {
@@ -301,21 +310,21 @@ export default function App() {
       <RoleWorkspaceBanner role={user.role} mode={effectiveMode} />
       <SmartCommandBar
         role={user.role}
-        boxes={onlyFreePorts ? vBoxes.filter((b) => b.type !== 'CTO' || (Number(b.usedPorts || 0) < Number(b.capacity || 16))) : vBoxes}
+        boxes={vBoxes}
         poles={vPoles}
         cables={vCables}
         orders={orders}
-        onlyFreePorts={onlyFreePorts}
+        onlyFreePorts={effectiveFreePortsOnly}
         selectedMunicipality={selectedMunicipality}
         onSelectMunicipality={setSelectedMunicipality}
-        onFilterFreePorts={() => setOnlyFreePorts((v) => !v)}
+        onFilterFreePorts={() => { const nextVal = !effectiveFreePortsOnly; setOnlyFreePorts(nextVal); setLayers((p) => ({ ...p, freePortsOnly: nextVal })); }}
         onLocateItem={(item) => { if (!item) return; const safeItem = { ...item, lat: Number(item.lat ?? -6.065), lng: Number(item.lng ?? -49.899) }; setFocusTarget({ ...safeItem, _ts: Date.now() }); setSelectedItem(safeItem); }}
         onExportJson={handleExportJson}
         onExportKml={() => exportNetworkToKml(vPoles.length ? vPoles : poles, vBoxes.length ? vBoxes : boxes, vCables.length ? vCables : cables)}
         onLoadDemo={handleLoadDemo}
         onQuickOrder={() => {
           const b = vBoxes[0];
-          saveOrders([{ id: Date.now(), title: 'Vistoria / Ativação Rápida', boxId: b?.id || null, boxCode: b?.code || 'CTO-01', lat: b?.lat ?? -6.067, lng: b?.lng ?? -49.902, status: 'ABERTA', createdAt: 'Agora' }, ...orders]);
+          saveOrders([{ id: Date.now(), title: 'Vistoria / Ativação Rápida', boxId: b?.id || null, boxCode: b?.code || 'CTO-01', lat: b?.lat ?? -23.0226, lng: b?.lng ?? -45.5558, status: 'ABERTA', createdAt: 'Agora' }, ...orders]);
         }}
       />
 <style>{`
@@ -367,7 +376,7 @@ export default function App() {
               {toolMode === 'DRAW_CABLE' && draftCoords.length >= 2 && <button onClick={saveDraftCable} style={{ padding: '5px 8px', borderRadius: 6, border: 'none', background: '#16a34a', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>Salvar Cabo ({draftCoords.length})</button>}
             </div>
           )}
-          <NetworkMap poles={layers.poles ? vPoles : []} boxes={vBoxes} cables={layers.cables ? vCables : []} toolMode={toolMode} draftCoords={draftCoords} impactedIds={impactedIds} focusTarget={focusTarget} onMapClick={handleMapClick} onSelectBox={setSelectedItem}  onViewportChange={syncViewportBoxes} />
+          <NetworkMap poles={layers.poles ? vPoles : []} boxes={vBoxes} cables={layers.cables ? vCables : []} toolMode={toolMode} draftCoords={draftCoords} impactedIds={impactedIds} focusTarget={focusTarget} onMapClick={handleMapClick} onSelectBox={setSelectedItem} syncViewportBoxes={false} onViewportBoxesChange={syncViewportBoxes} />
         </main>
         {selectedItem && (
           <aside className="optiflow-inspector">
@@ -380,8 +389,7 @@ export default function App() {
                 setBoxes((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
               }}
             />
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}><b>DETALHES</b><button onClick={() => setSelectedItem(null)} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>✕</button></div>
-            <pre style={{ whiteSpace: 'pre-wrap', color: '#cbd5e1' }}>{JSON.stringify(selectedItem, null, 2)}</pre>
+
             {selectedItem && (selectedItem.type || selectedItem.code) && <OpticalPanel box={selectedItem} cables={vCables} />}
           </aside>
         )}

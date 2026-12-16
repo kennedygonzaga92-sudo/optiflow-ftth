@@ -171,10 +171,12 @@ export async function fetchSubscribersPaged({
   }
 
   if (search && search.trim().length > 0) {
-    const term = search.trim();
-    query = query.or(
-      `full_name.ilike.%${term}%,external_code.ilike.%${term}%,onu_serial.ilike.%${term}%,address.ilike.%${term}%`
-    );
+    const term = search.trim().replace(/[,()]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (term) {
+      query = query.or(
+        `full_name.ilike.%${term}%,external_code.ilike.%${term}%,onu_serial.ilike.%${term}%,address.ilike.%${term}%`
+      );
+    }
   }
 
   const { data, error, count } = await query;

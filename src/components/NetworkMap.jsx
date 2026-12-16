@@ -45,7 +45,7 @@ export default function NetworkMap({
 
   useEffect(() => {
     if (!mapRef.current || mapInstance.current) return;
-    const map = L.map(mapRef.current).setView([-6.067, -49.902], 14);
+    const map = L.map(mapRef.current).setView([-23.0226, -45.5558], 13);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap contributors',
