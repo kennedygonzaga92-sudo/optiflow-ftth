@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { authenticateUser } from './data/authStore';
+import { getActiveMasterSession, signInMasterAccount, signOutMasterAccount, subscribeMasterAuthChanges } from './data/authStore';
 import { SEED_BOXES, SEED_CABLES, SEED_FOLDERS, SEED_POLES } from './data/seedNetwork';
 import {
   TAUBATE_PINHAL_BOXES,
@@ -263,12 +263,48 @@ export default function App() {
     a.click();
   };
 
-  const login = (e) => {
+  const [submittingAuth, setSubmittingAuth] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getActiveMasterSession().then((sessionUser) => {
+      if (!active || !sessionUser) return;
+      setUser(sessionUser);
+      try { localStorage.setItem("optiflow_session_v1", JSON.stringify(sessionUser)); } catch {}
+    });
+
+    const unsubscribeAuth = subscribeMasterAuthChanges((nextUser, event) => {
+      if (!active) return;
+      if (event === 'SIGNED_OUT' || !nextUser) {
+        setUser((prev) => (prev?.provider === 'supabase' ? null : prev));
+        return;
+      }
+      setUser(nextUser);
+      try { localStorage.setItem("optiflow_session_v1", JSON.stringify(nextUser)); } catch {}
+    });
+
+    return () => {
+      active = false;
+      unsubscribeAuth();
+    };
+  }, []);
+
+  const login = async (e) => {
     e.preventDefault();
-    const u = authenticateUser(username, password);
-    if (!u) return setError('Usuario ou senha invalidos.');
+    if (submittingAuth) return;
+    setSubmittingAuth(true);
     setError('');
-    setUser(u); localStorage.setItem("optiflow_session_v1", JSON.stringify(u));
+    try {
+      const { user: u, error: authErr } = await signInMasterAccount(username, password);
+      if (!u || authErr) {
+        setError(authErr || 'Usuario ou senha invalidos.');
+        return;
+      }
+      setUser(u);
+      try { localStorage.setItem("optiflow_session_v1", JSON.stringify(u)); } catch {}
+    } finally {
+      setSubmittingAuth(false);
+    }
   };
 
   const activeIds = (() => {
@@ -405,7 +441,7 @@ export default function App() {
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           {canEdit && <label style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #334155', background: '#020617', fontSize: 12, cursor: 'pointer' }}>KML/KMZ<input type='file' accept='.kml,.kmz' onChange={onKmlChange} style={{ display: 'none' }} /></label>}
           <button onClick={() => setMode((m) => (m === 'EXECUCAO' ? 'PROJETO' : 'EXECUCAO'))} style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #334155', background: '#1e293b', color: '#38bdf8', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Modo: {effectiveMode}</button>
-          <button onClick={() => { setUser(null); localStorage.removeItem("optiflow_session_v1"); }} style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #334155', background: '#1e293b', color: '#fff', fontSize: 12, cursor: 'pointer' }}>Sair</button>
+          <button onClick={() => { signOutMasterAccount(user); setUser(null); }} style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #334155', background: '#1e293b', color: '#fff', fontSize: 12, cursor: 'pointer' }}>Sair</button>
         </div>
       </header>
       <RoleWorkspaceBanner role={user.role} mode={effectiveMode} />
