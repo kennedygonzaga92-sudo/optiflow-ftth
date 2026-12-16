@@ -228,42 +228,6 @@ export default function App() {
           const next = [...prev];
           next[idx] = { ...next[idx], ...mapped };
           return next;
-          onFolderChange: (payload) => {
-        const eventType = payload?.eventType;
-        if (eventType === 'DELETE') {
-          const oldId = payload?.old?.id;
-          if (!oldId) return;
-          setFolders((prev) => {
-            const toRemove = new Set([String(oldId)]);
-            let added = true;
-            while (added) {
-              added = false;
-              for (const f of prev) {
-                if (f.parentId && toRemove.has(String(f.parentId)) && !toRemove.has(String(f.id))) {
-                  toRemove.add(String(f.id));
-                  added = true;
-                }
-              }
-            }
-            const next = prev.filter((item) => !toRemove.has(String(item.id)));
-            return next.length ? next : prev;
-          });
-          return;
-        }
-        const row = payload?.new;
-        if (!row?.id || !row?.name) return;
-        const mapped = {
-          id: String(row.id),
-          name: row.name,
-          parentId: row.parent_id ?? row.parentId ?? null,
-          municipality: row.municipality ?? null,
-        };
-        setFolders((prev) => {
-          const idx = prev.findIndex((item) => String(item.id) === String(mapped.id));
-          if (idx === -1) return [...prev, mapped];
-          const next = [...prev];
-          next[idx] = { ...next[idx], ...mapped };
-          return next;
         });
       },
       onFolderChange: (payload) => {
