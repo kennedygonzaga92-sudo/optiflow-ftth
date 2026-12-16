@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { isWebAuthnSupported, signInWithBiometricFactor, signInWithMasterPassword } from '../services/authService';
-import { registerMasterAccount } from '../data/authStore';
+import { registerMasterAccount, requestPasswordRecovery, resetMasterPassword } from '../data/authStore';
 
 export default function MasterLoginPanel({
   username,
@@ -14,7 +14,7 @@ export default function MasterLoginPanel({
   onAuthError,
   onAuthSuccess,
 }) {
-  const [panelMode, setPanelMode] = useState('login'); // 'login' | 'register'
+  const [panelMode, setPanelMode] = useState('login'); // 'login' | 'register' | 'recovery'
   const [authMethod, setAuthMethod] = useState('fingerprint');
   const [biometricBusy, setBiometricBusy] = useState(false);
 
@@ -23,10 +23,21 @@ export default function MasterLoginPanel({
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [regRole, setRegRole] = useState('MASTER');
+
+  const [recoveryChannel, setRecoveryChannel] = useState('email'); // 'email' | 'whatsapp'
+  const [recoveryIdentifier, setRecoveryIdentifier] = useState('');
+  const [recoveryPhone, setRecoveryPhone] = useState('');
+  const [recoveryCode, setRecoveryCode] = useState('');
+  const [recoveryNewPassword, setRecoveryNewPassword] = useState('');
+  const [recoveryCodeSent, setRecoveryCodeSent] = useState(false);
+  const [generatedCodePreview, setGeneratedCodePreview] = useState('');
+  const [whatsappUrl, setWhatsappUrl] = useState('');
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
+
   const [infoMessage, setInfoMessage] = useState('');
 
   const webAuthnAvailable = isWebAuthnSupported();
-  const busy = Boolean(submittingAuth || biometricBusy);
+  const busy = Boolean(submittingAuth || biometricBusy || recoveryBusy);
 
   const handlePasswordSubmit = async (e) => {
     e.preventDefault();
@@ -94,10 +105,77 @@ export default function MasterLoginPanel({
       setRegUsername('');
       setRegPassword('');
       setRegConfirmPassword('');
-      setInfoMessage(`Login "${result.user.username}" criado com sucesso! Você já pode entrar ou acessar o painel.`);
+      setInfoMessage(`Login "${result.user.username}" criado com sucesso!`);
       onAuthSuccess?.(result.user);
     } finally {
       onSetSubmittingAuth?.(false);
+    }
+  };
+
+  const handleRequestCode = async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    setInfoMessage('');
+    setWhatsappUrl('');
+    setGeneratedCodePreview('');
+    onClearError?.();
+    setRecoveryBusy(true);
+    try {
+      const res = await requestPasswordRecovery({
+        identifier: recoveryIdentifier || username,
+        channel: recoveryChannel,
+        phone: recoveryPhone,
+      });
+      if (!res?.ok) {
+        onAuthError?.(res?.error || 'Não foi possível gerar o código.');
+        return;
+      }
+      setRecoveryCodeSent(true);
+      if (res.code) {
+        setGeneratedCodePreview(res.code);
+        setRecoveryCode(res.code);
+      }
+      if (res.whatsappUrl) {
+        setWhatsappUrl(res.whatsappUrl);
+      }
+      setInfoMessage(res.message || 'Código de recuperação gerado.');
+    } finally {
+      setRecoveryBusy(false);
+    }
+  };
+
+  const handleResetPasswordSubmit = async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    setInfoMessage('');
+    onClearError?.();
+    setRecoveryBusy(true);
+    try {
+      const res = await resetMasterPassword({
+        identifier: recoveryIdentifier || username,
+        channel: recoveryChannel,
+        phone: recoveryPhone,
+        code: recoveryCode,
+        newPassword: recoveryNewPassword,
+      });
+      if (!res?.ok) {
+        onAuthError?.(res?.error || 'Não foi possível redefinir a senha.');
+        return;
+      }
+      if (res.username) {
+        onUsernameChange?.(res.username);
+      }
+      onPasswordChange?.(recoveryNewPassword);
+      setRecoveryCode('');
+      setRecoveryNewPassword('');
+      setRecoveryCodeSent(false);
+      setGeneratedCodePreview('');
+      setWhatsappUrl('');
+      setAuthMethod('password');
+      setPanelMode('login');
+      setInfoMessage(res.message || 'Senha atualizada! Entre agora com sua nova senha.');
+    } finally {
+      setRecoveryBusy(false);
     }
   };
 
@@ -142,7 +220,7 @@ export default function MasterLoginPanel({
       <div
         style={{
           width: '100%',
-          maxWidth: 420,
+          maxWidth: 430,
           background: '#0f172a',
           border: '1px solid #1e293b',
           borderRadius: 14,
@@ -151,21 +229,21 @@ export default function MasterLoginPanel({
       >
         <h1 style={{ fontSize: 20, fontWeight: 700, marginBottom: 4 }}>OptiFlow FTTH</h1>
         <p style={{ fontSize: 12, color: '#94a3b8', marginBottom: 14 }}>
-          Acesso Operador Master • Impressão digital, FaceID, Senha normal e Cadastro
+          Acesso Operador Master • Biometria, Senha, Cadastro e Recuperação
         </p>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginBottom: 14 }}>
           <button
             type="button"
             disabled={busy}
             onClick={() => switchPanelMode('login')}
             style={{
-              padding: '8px 10px',
+              padding: '8px 6px',
               borderRadius: 8,
               border: panelMode === 'login' ? '1px solid #38bdf8' : '1px solid #334155',
               background: panelMode === 'login' ? '#075985' : '#020617',
               color: '#fff',
-              fontSize: 12,
+              fontSize: 11,
               fontWeight: 700,
               cursor: busy ? 'not-allowed' : 'pointer',
             }}
@@ -177,21 +255,38 @@ export default function MasterLoginPanel({
             disabled={busy}
             onClick={() => switchPanelMode('register')}
             style={{
-              padding: '8px 10px',
+              padding: '8px 6px',
               borderRadius: 8,
               border: panelMode === 'register' ? '1px solid #38bdf8' : '1px solid #334155',
               background: panelMode === 'register' ? '#075985' : '#020617',
               color: '#fff',
-              fontSize: 12,
+              fontSize: 11,
               fontWeight: 700,
               cursor: busy ? 'not-allowed' : 'pointer',
             }}
           >
-            Criar login e senha
+            Criar conta
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => switchPanelMode('recovery')}
+            style={{
+              padding: '8px 6px',
+              borderRadius: 8,
+              border: panelMode === 'recovery' ? '1px solid #38bdf8' : '1px solid #334155',
+              background: panelMode === 'recovery' ? '#075985' : '#020617',
+              color: '#fff',
+              fontSize: 11,
+              fontWeight: 700,
+              cursor: busy ? 'not-allowed' : 'pointer',
+            }}
+          >
+            Perdi a senha
           </button>
         </div>
 
-        {panelMode === 'login' ? (
+        {panelMode === 'login' && (
           <>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginBottom: 14 }}>
               <button
@@ -310,7 +405,9 @@ export default function MasterLoginPanel({
               </form>
             )}
           </>
-        ) : (
+        )}
+
+        {panelMode === 'register' && (
           <form onSubmit={handleRegisterSubmit}>
             <label style={{ display: 'block', fontSize: 11, color: '#cbd5e1', marginBottom: 4 }}>
               Nome completo (opcional)
@@ -376,6 +473,150 @@ export default function MasterLoginPanel({
               {submittingAuth ? 'Criando acesso...' : 'Cadastrar e entrar'}
             </button>
           </form>
+        )}
+
+        {panelMode === 'recovery' && (
+          <div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 12 }}>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setRecoveryChannel('email');
+                  setWhatsappUrl('');
+                  onClearError?.();
+                }}
+                style={{
+                  padding: '7px 8px',
+                  borderRadius: 8,
+                  border: recoveryChannel === 'email' ? '1px solid #38bdf8' : '1px solid #334155',
+                  background: recoveryChannel === 'email' ? '#0369a1' : '#020617',
+                  color: '#fff',
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: busy ? 'not-allowed' : 'pointer',
+                }}
+              >
+                Por E-mail / Usuário
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setRecoveryChannel('whatsapp');
+                  onClearError?.();
+                }}
+                style={{
+                  padding: '7px 8px',
+                  borderRadius: 8,
+                  border: recoveryChannel === 'whatsapp' ? '1px solid #38bdf8' : '1px solid #334155',
+                  background: recoveryChannel === 'whatsapp' ? '#0369a1' : '#020617',
+                  color: '#fff',
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: busy ? 'not-allowed' : 'pointer',
+                }}
+              >
+                Código WhatsApp
+              </button>
+            </div>
+
+            <form onSubmit={handleRequestCode}>
+              <label style={{ display: 'block', fontSize: 11, color: '#cbd5e1', marginBottom: 4 }}>
+                {recoveryChannel === 'whatsapp' ? 'Usuário da conta (opcional)' : 'E-mail ou usuário cadastrado *'}
+              </label>
+              <input
+                value={recoveryIdentifier}
+                disabled={busy}
+                onChange={(e) => setRecoveryIdentifier(e.target.value)}
+                placeholder={recoveryChannel === 'whatsapp' ? 'Ex: master ou kennedy' : 'Ex: master ou master@empresa.com'}
+                style={inputStyle}
+              />
+
+              {recoveryChannel === 'whatsapp' && (
+                <>
+                  <label style={{ display: 'block', fontSize: 11, color: '#cbd5e1', marginBottom: 4 }}>
+                    WhatsApp com DDD *
+                  </label>
+                  <input
+                    value={recoveryPhone}
+                    disabled={busy}
+                    onChange={(e) => setRecoveryPhone(e.target.value)}
+                    placeholder="Ex: 35999999999"
+                    style={inputStyle}
+                  />
+                </>
+              )}
+
+              <button type="submit" disabled={busy} style={primaryBtnStyle}>
+                {recoveryBusy
+                  ? 'Gerando código...'
+                  : recoveryChannel === 'whatsapp'
+                  ? 'Gerar código para WhatsApp'
+                  : 'Recuperar por E-mail / Código'}
+              </button>
+            </form>
+
+            {whatsappUrl && (
+              <div style={{ marginTop: 10 }}>
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{
+                    display: 'block',
+                    textAlign: 'center',
+                    padding: 8,
+                    borderRadius: 8,
+                    background: '#15803d',
+                    color: '#fff',
+                    fontSize: 12,
+                    fontWeight: 700,
+                    textDecoration: 'none',
+                  }}
+                >
+                  Abrir WhatsApp com código pronto
+                </a>
+              </div>
+            )}
+
+            {generatedCodePreview && (
+              <p style={{ fontSize: 11, color: '#cbd5e1', marginTop: 8 }}>
+                Código local gerado: <strong style={{ color: '#38bdf8' }}>{generatedCodePreview}</strong>
+              </p>
+            )}
+
+            {recoveryCodeSent && (
+              <form onSubmit={handleResetPasswordSubmit} style={{ marginTop: 12, borderTop: '1px solid #1e293b', paddingTop: 12 }}>
+                <label style={{ display: 'block', fontSize: 11, color: '#cbd5e1', marginBottom: 4 }}>
+                  Código de 6 dígitos *
+                </label>
+                <input
+                  value={recoveryCode}
+                  disabled={busy}
+                  onChange={(e) => setRecoveryCode(e.target.value)}
+                  placeholder="000000"
+                  style={inputStyle}
+                />
+
+                <label style={{ display: 'block', fontSize: 11, color: '#cbd5e1', marginBottom: 4 }}>
+                  Nova senha *
+                </label>
+                <input
+                  type="password"
+                  value={recoveryNewPassword}
+                  disabled={busy}
+                  onChange={(e) => setRecoveryNewPassword(e.target.value)}
+                  placeholder="Digite a nova senha"
+                  style={inputStyle}
+                />
+
+                <button type="submit" disabled={busy} style={primaryBtnStyle}>
+                  {recoveryBusy ? 'Salvando senha...' : 'Redefinir senha'}
+                </button>
+              </form>
+            )}
+          </div>
         )}
 
         {infoMessage && <p style={{ fontSize: 12, color: '#38bdf8', marginTop: 10 }}>{infoMessage}</p>}

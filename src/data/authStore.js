@@ -9,7 +9,7 @@ export const INITIAL_USERS = [
 const KEY = 'optiflow_users_v1';
 
 function hasSupabaseConfig() {
-  return Boolean(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY);
+  return Boolean((import.meta.env && import.meta.env.VITE_SUPABASE_URL) && (import.meta.env && import.meta.env.VITE_SUPABASE_ANON_KEY));
 }
 
 function parseStoredSession() {
@@ -174,6 +174,170 @@ export async function registerMasterAccount({ name, username, password, role = '
   return {
     user: { ...newUser, provider: supabaseUser ? 'supabase' : 'local' },
     error: null,
+  };
+}
+
+
+const RECOVERY_CODES_KEY = 'optiflow_recovery_codes_v1';
+
+function readRecoveryCodes() {
+  try {
+    const raw = localStorage.getItem(RECOVERY_CODES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeRecoveryCodes(codes) {
+  try {
+    localStorage.setItem(RECOVERY_CODES_KEY, JSON.stringify(codes));
+  } catch {
+    // ignora falha de armazenamento local
+  }
+}
+
+function generateSixDigitCode() {
+  const num = Math.floor(100000 + Math.random() * 900000);
+  return String(num);
+}
+
+export async function requestPasswordRecovery({ identifier, channel = 'email', phone = '' }) {
+  const cleanId = String(identifier || '').trim();
+  const cleanChannel = channel === 'whatsapp' ? 'whatsapp' : 'email';
+  const cleanPhone = String(phone || '').replace(/\D+/g, '');
+
+  if (!cleanId && cleanChannel === 'email') {
+    return { ok: false, error: 'Informe o usuário ou e-mail cadastrado para recuperar a senha.' };
+  }
+  if (cleanChannel === 'whatsapp' && cleanPhone.length < 10) {
+    return { ok: false, error: 'Informe um número de WhatsApp válido com DDD (mínimo 10 dígitos).' };
+  }
+
+  const users = getUsers();
+  const matchedUser = cleanId
+    ? users.find((u) => String(u.username || '').toLowerCase() === cleanId.toLowerCase())
+    : null;
+
+  if (cleanChannel === 'email' && hasSupabaseConfig() && cleanId.includes('@')) {
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(cleanId);
+      if (error) {
+        return { ok: false, error: error.message || 'Falha ao solicitar recuperação por e-mail.' };
+      }
+      return {
+        ok: true,
+        channel: 'email',
+        message: `Link de recuperação enviado para ${cleanId}. Verifique sua caixa de entrada e spam.`,
+      };
+    } catch {
+      return { ok: false, error: 'Não foi possível contatar o serviço de e-mail agora.' };
+    }
+  }
+
+  if (cleanChannel === 'email' && !matchedUser) {
+    return { ok: false, error: 'Nenhum usuário local encontrado com esse identificador.' };
+  }
+
+  const targetKey = cleanChannel === 'whatsapp' ? `wa:${cleanPhone}` : `user:${matchedUser.username.toLowerCase()}`;
+  const code = generateSixDigitCode();
+  const expiresAt = Date.now() + 10 * 60 * 1000;
+  const codes = readRecoveryCodes();
+  codes[targetKey] = {
+    code,
+    expiresAt,
+    username: matchedUser?.username || cleanId || null,
+    phone: cleanPhone || null,
+  };
+  writeRecoveryCodes(codes);
+
+  if (cleanChannel === 'whatsapp') {
+    const text = encodeURIComponent(
+      `OptiFlow FTTH - Código de recuperação de senha: ${code} (válido por 10 minutos).`
+    );
+    const whatsappUrl = `https://wa.me/${cleanPhone}?text=${text}`;
+    return {
+      ok: true,
+      channel: 'whatsapp',
+      code,
+      whatsappUrl,
+      message: `Código ${code} gerado para o WhatsApp ${cleanPhone} (válido por 10 min).`,
+    };
+  }
+
+  return {
+    ok: true,
+    channel: 'email',
+    code,
+    message: `Código de recuperação ${code} gerado para "${matchedUser.username}" (válido por 10 min).`,
+  };
+}
+
+export async function resetMasterPassword({ identifier, channel = 'email', phone = '', code = '', newPassword = '' }) {
+  const cleanId = String(identifier || '').trim();
+  const cleanChannel = channel === 'whatsapp' ? 'whatsapp' : 'email';
+  const cleanPhone = String(phone || '').replace(/\D+/g, '');
+  const cleanCode = String(code || '').trim();
+  const cleanNewPwd = String(newPassword || '');
+
+  if (cleanNewPwd.length < 3) {
+    return { ok: false, error: 'A nova senha deve ter pelo menos 3 caracteres.' };
+  }
+  if (!cleanCode) {
+    return { ok: false, error: 'Informe o código de 6 dígitos para redefinir a senha.' };
+  }
+
+  const users = getUsers();
+  const matchedUser = cleanId
+    ? users.find((u) => String(u.username || '').toLowerCase() === cleanId.toLowerCase())
+    : null;
+
+  const targetKey =
+    cleanChannel === 'whatsapp'
+      ? `wa:${cleanPhone}`
+      : matchedUser
+      ? `user:${matchedUser.username.toLowerCase()}`
+      : `user:${cleanId.toLowerCase()}`;
+
+  const codes = readRecoveryCodes();
+  const entry = codes[targetKey];
+  if (!entry || entry.code !== cleanCode) {
+    return { ok: false, error: 'Código de recuperação inválido.' };
+  }
+  if (Date.now() > Number(entry.expiresAt || 0)) {
+    delete codes[targetKey];
+    writeRecoveryCodes(codes);
+    return { ok: false, error: 'Este código expirou. Solicite um novo código.' };
+  }
+
+  const effectiveUsername = matchedUser?.username || entry.username;
+  if (!effectiveUsername) {
+    return { ok: false, error: 'Informe o usuário da conta que terá a senha atualizada.' };
+  }
+
+  const idx = users.findIndex(
+    (u) => String(u.username || '').toLowerCase() === String(effectiveUsername).toLowerCase()
+  );
+  if (idx === -1) {
+    return { ok: false, error: 'Usuário não encontrado na base local.' };
+  }
+
+  users[idx] = { ...users[idx], password: cleanNewPwd };
+  try {
+    localStorage.setItem(KEY, JSON.stringify(users));
+  } catch {
+    return { ok: false, error: 'Não foi possível salvar a nova senha localmente.' };
+  }
+
+  delete codes[targetKey];
+  writeRecoveryCodes(codes);
+
+  return {
+    ok: true,
+    username: users[idx].username,
+    message: `Senha redefinida para "${users[idx].username}". Agora você já pode entrar.`,
   };
 }
 
