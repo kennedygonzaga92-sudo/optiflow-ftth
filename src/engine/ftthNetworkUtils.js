@@ -76,3 +76,18 @@ export function filterNetworkByMunicipality({ folders = [], poles = [], boxes = 
     cables: cables.filter(match),
   };
 }
+
+export function summarizeFilteredSlice({ poles = [], boxes = [], cables = [] }) {
+  const totalMeters = cables.reduce((acc, c) => acc + Number(c.meters || 0), 0);
+  const ctos = boxes.filter((b) => b.type === 'CTO');
+  const freePorts = ctos.reduce((acc, b) => acc + Math.max(0, Number(b.freePorts ?? ((Number(b.capacity) || 16) - (Number(b.usedPorts ?? b.used_ports) || 0)))), 0);
+  return {
+    polesCount: poles.length,
+    boxesCount: boxes.length,
+    ctosCount: ctos.length,
+    cablesCount: cables.length,
+    totalMeters,
+    totalKm: Number((totalMeters / 1000).toFixed(2)),
+    freePorts,
+  };
+}

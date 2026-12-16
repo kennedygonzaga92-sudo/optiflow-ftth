@@ -224,6 +224,20 @@ export default function SmartCommandBar({
           <option value="Taubaté - SP">Taubaté - SP</option>
           <option value="Santo Antônio do Pinhal - SP">Santo Antônio do Pinhal - SP</option>
         </select>
+        <span
+          title="Resumo do recorte filtrado"
+          style={{
+            padding: '4px 8px',
+            borderRadius: 6,
+            background: '#020617',
+            border: '1px solid #1e293b',
+            color: '#94a3b8',
+            fontSize: 11,
+            fontWeight: 600,
+          }}
+        >
+          {sliceSummary.totalKm} km • {sliceSummary.boxesCount} cx • {sliceSummary.freePorts} portas livres
+        </span>
 
         <button
           type="button"
