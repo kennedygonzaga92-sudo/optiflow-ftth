@@ -1,16 +1,6 @@
 // Gerado e enriquecido a partir de backups/taubate-pinhal-consolidado.json
 export const TAUBATE_PINHAL_FOLDERS = [
   {
-    "id": "fld-pa",
-    "name": "Região Base",
-    "parentId": null
-  },
-  {
-    "id": "fld-nrt",
-    "name": "Setor Principal",
-    "parentId": "fld-pa"
-  },
-  {
     "id": "fld-taubate-master",
     "name": "Taubaté - Rede FTTH (Master)",
     "parentId": null
