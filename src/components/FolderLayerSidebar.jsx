@@ -1,6 +1,15 @@
 import React, { useState } from 'react';
 
-export default function FolderLayerSidebar({ folders, selectedFolderId, onSelectFolder, onAddFolder, layers, onToggleLayer, canEdit }) {
+export default function FolderLayerSidebar({
+  folders,
+  selectedFolderId,
+  onSelectFolder,
+  onAddFolder,
+  onDeleteFolder,
+  layers,
+  onToggleLayer,
+  canEdit,
+}) {
   const [name, setName] = useState('');
   const [asSubfolder, setAsSubfolder] = useState(true);
 
@@ -14,33 +23,80 @@ export default function FolderLayerSidebar({ folders, selectedFolderId, onSelect
     setName('');
   };
 
+  const handleDelete = (e, folder) => {
+    e.stopPropagation();
+    if (!canEdit || !onDeleteFolder || folders.length <= 1) return;
+    const hasChildren = folders.some((item) => item.parentId === folder.id);
+    const msg = hasChildren
+      ? `Excluir "${folder.name}" e todas as subpastas dentro dela?`
+      : `Excluir "${folder.name}"?`;
+    if (window.confirm(msg)) {
+      onDeleteFolder(folder.id);
+    }
+  };
+
   return (
     <aside style={{ width: 260, background: '#0f172a', borderRight: '1px solid #1e293b', padding: 14, display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div>
         <div style={{ fontSize: 12, fontWeight: 700, color: '#38bdf8', marginBottom: 8 }}>PASTAS</div>
         {folders.map((f) => (
-          <button
+          <div
             key={f.id}
-            type="button"
-            onClick={() => onSelectFolder(f.id)}
             style={{
-              display: 'block',
-              width: '100%',
-              textAlign: 'left',
-              padding: '6px 8px',
-              paddingLeft: f.parentId ? 22 : 10,
-              boxSizing: 'border-box',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 4,
               marginBottom: 4,
               borderRadius: 6,
               border: f.id === selectedFolderId ? '1px solid #0284c7' : '1px solid transparent',
               background: f.id === selectedFolderId ? 'rgba(2,132,199,0.2)' : 'transparent',
-              color: '#e2e8f0',
-              fontSize: 12,
-              cursor: 'pointer',
+              paddingRight: 4,
             }}
           >
-            {f.name}
-          </button>
+            <button
+              type="button"
+              onClick={() => onSelectFolder(f.id)}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                textAlign: 'left',
+                padding: '6px 6px',
+                paddingLeft: f.parentId ? 22 : 10,
+                boxSizing: 'border-box',
+                border: 'none',
+                background: 'transparent',
+                color: '#e2e8f0',
+                fontSize: 12,
+                cursor: 'pointer',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+              title={f.name}
+            >
+              {f.name}
+            </button>
+            {canEdit && folders.length > 1 && (
+              <button
+                type="button"
+                onClick={(e) => handleDelete(e, f)}
+                title={`Excluir ${f.name}`}
+                aria-label={`Excluir ${f.name}`}
+                style={{
+                  padding: '2px 6px',
+                  borderRadius: 4,
+                  border: '1px solid transparent',
+                  background: 'transparent',
+                  color: '#94a3b8',
+                  fontSize: 12,
+                  lineHeight: 1,
+                  cursor: 'pointer',
+                }}
+              >
+                ×
+              </button>
+            )}
+          </div>
         ))}
 
         {canEdit && (

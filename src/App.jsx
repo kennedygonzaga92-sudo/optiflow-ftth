@@ -297,6 +297,27 @@ export default function App() {
     );
   }
 
+  const deleteFolder = (folderId) => {
+    if (!canEdit || !folderId || folders.length <= 1) return;
+    const toRemove = new Set([folderId]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const f of folders) {
+        if (f.parentId && toRemove.has(f.parentId) && !toRemove.has(f.id)) {
+          toRemove.add(f.id);
+          added = true;
+        }
+      }
+    }
+    const nextFolders = folders.filter((f) => !toRemove.has(f.id));
+    if (!nextFolders.length) return;
+    setFolders(nextFolders);
+    if (toRemove.has(selectedFolderId)) {
+      setSelectedFolderId(nextFolders[0].id);
+    }
+  };
+
   return (
     <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
       <header style={{ height: 48, background: '#0f172a', borderBottom: '1px solid #1e293b', padding: '0 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -342,7 +363,7 @@ export default function App() {
       <div className="optiflow-workspace">
                   <OtdrPanel cables={vCables} boxes={vBoxes} onHighlightBoxes={setImpactedIds} />
         <div className="optiflow-sidebar">
-          <FolderLayerSidebar folders={folders} selectedFolderId={selectedFolderId} onSelectFolder={setSelectedFolderId} onAddFolder={(name, parentId) => setFolders((p) => [...p, { id: 'fld-' + Date.now(), name, parentId }])} layers={layers} onToggleLayer={(k) => setLayers((p) => ({ ...p, [k]: !p[k] }))} canEdit={canEdit} />
+          <FolderLayerSidebar folders={folders} selectedFolderId={selectedFolderId} onSelectFolder={setSelectedFolderId} onAddFolder={(name, parentId) => setFolders((p) => [...p, { id: 'fld-' + Date.now(), name, parentId }])} layers={layers} onToggleLayer={(k) => setLayers((p) => ({ ...p, [k]: !p[k] }))} onDeleteFolder={deleteFolder} canEdit={canEdit} />
           <AiCopilotDrawer
             role={user.role}
             boxes={vBoxes.length ? vBoxes : boxes}
