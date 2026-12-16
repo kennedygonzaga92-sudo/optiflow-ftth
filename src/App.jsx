@@ -21,10 +21,13 @@ import { calcMeters, parseKmlOrKmz } from './engine/kmlImporter';
 import { filterNetworkByMunicipality } from './engine/ftthNetworkUtils';
 import { createFiberCable, createNetworkBox, fetchBoxesInBounds, fetchFiberCables } from './services/ftthService';
 import {
+  completeServiceOrderRemote,
   deleteFolderRemote,
   fetchFolders,
+  fetchServiceOrders,
   subscribeFtthRealtime,
   upsertFolder,
+  upsertServiceOrder,
 } from './services/ftthService';
 
 export default function App() {
@@ -58,11 +61,6 @@ export default function App() {
     try { return JSON.parse(localStorage.getItem('optiflow_orders') || '[]'); } catch { return []; }
   });
 
-  const saveOrders = useCallback((next) => {
-    setOrders(next);
-    try { localStorage.setItem('optiflow_orders', JSON.stringify(next)); } catch {}
-  }, []);
-
 
   const handleCopilotActions = useCallback((actions = []) => {
     for (const act of actions) {
@@ -79,12 +77,14 @@ export default function App() {
           try { localStorage.setItem('optiflow_orders', JSON.stringify(next)); } catch {}
           return next;
         });
+        upsertServiceOrder(act.order).catch(() => {});
       } else if (act.type === "COMPLETE_ORDER" && act.orderId !== undefined) {
         setOrders((prev) => {
           const next = prev.map((o) => (o.id === act.orderId ? { ...o, status: "CONCLUIDA" } : o));
           try { localStorage.setItem('optiflow_orders', JSON.stringify(next)); } catch {}
           return next;
         });
+        completeServiceOrderRemote(act.orderId).catch(() => {});
       } else if (act.type === "OPEN_MAPS_ROUTE" && Number.isFinite(Number(act.lat)) && Number.isFinite(Number(act.lng))) {
         const url = `https://www.google.com/maps/search/?api=1&query=${Number(act.lat)},${Number(act.lng)}`;
         window.open(url, "_blank", "noopener,noreferrer");
@@ -149,6 +149,22 @@ export default function App() {
             map.set(String(rf.id), { ...map.get(String(rf.id)), ...rf });
           }
           return Array.from(map.values());
+        });
+      })
+      .catch(() => {});
+
+    fetchServiceOrders()
+      .then((remoteOrders) => {
+        if (!active || !Array.isArray(remoteOrders) || !remoteOrders.length) return;
+        setOrders((prev) => {
+          const map = new Map(remoteOrders.map((o) => [String(o.id), o]));
+          for (const localOrder of prev) {
+            const key = String(localOrder.id);
+            if (!map.has(key)) map.set(key, localOrder);
+          }
+          const merged = Array.from(map.values());
+          try { localStorage.setItem('optiflow_orders', JSON.stringify(merged)); } catch {}
+          return merged;
         });
       })
       .catch(() => {});
@@ -265,6 +281,39 @@ export default function App() {
           if (idx === -1) return [...prev, mapped];
           const next = [...prev];
           next[idx] = { ...next[idx], ...mapped };
+          return next;
+        });
+      },
+      onOrderChange: (payload) => {
+        const eventType = payload?.eventType;
+        if (eventType === 'DELETE') {
+          const oldId = payload?.old?.id;
+          if (oldId === undefined || oldId === null) return;
+          setOrders((prev) => {
+            const next = prev.filter((item) => String(item.id) !== String(oldId));
+            try { localStorage.setItem('optiflow_orders', JSON.stringify(next)); } catch {}
+            return next;
+          });
+          return;
+        }
+        const row = payload?.new;
+        if (!row?.id) return;
+        const mapped = {
+          id: String(row.id),
+          title: row.title || 'Ordem de Serviço',
+          boxId: row.box_id ?? null,
+          boxCode: row.box_code ?? '',
+          lat: row.lat ?? null,
+          lng: row.lng ?? null,
+          status: row.status || 'ABERTA',
+          createdAt: row.created_at_label || 'Agora',
+        };
+        setOrders((prev) => {
+          const idx = prev.findIndex((item) => String(item.id) === String(mapped.id));
+          const next = idx === -1
+            ? [mapped, ...prev]
+            : prev.map((item, i) => (i === idx ? { ...item, ...mapped } : item));
+          try { localStorage.setItem('optiflow_orders', JSON.stringify(next)); } catch {}
           return next;
         });
       },
@@ -520,7 +569,13 @@ export default function App() {
         onLoadDemo={handleLoadDemo}
         onQuickOrder={() => {
           const b = vBoxes[0];
-          saveOrders([{ id: Date.now(), title: 'Vistoria / Ativação Rápida', boxId: b?.id || null, boxCode: b?.code || 'CTO-01', lat: b?.lat ?? -23.0226, lng: b?.lng ?? -45.5558, status: 'ABERTA', createdAt: 'Agora' }, ...orders]);
+          const quickOrder = { id: String(Date.now()), title: 'Vistoria / Ativação Rápida', boxId: b?.id || null, boxCode: b?.code || 'CTO-01', lat: b?.lat ?? -23.0226, lng: b?.lng ?? -45.5558, status: 'ABERTA', createdAt: 'Agora' };
+          setOrders((prev) => {
+            const next = [quickOrder, ...prev];
+            try { localStorage.setItem('optiflow_orders', JSON.stringify(next)); } catch {}
+            return next;
+          });
+          upsertServiceOrder(quickOrder).catch(() => {});
         }}
       />
 <style>{`
@@ -554,8 +609,23 @@ export default function App() {
             role={user.role}
             orders={orders}
             boxes={vBoxes.length ? vBoxes : boxes}
-            onCreateOrder={(newOrder) => saveOrders([newOrder, ...orders])}
-            onCompleteOrder={(id) => saveOrders(orders.map((o) => (o.id === id ? { ...o, status: 'CONCLUIDA' } : o)))}
+            onCreateOrder={(newOrder) => {
+              const normalized = { ...newOrder, id: String(newOrder?.id ?? Date.now()) };
+              setOrders((prev) => {
+                const next = [normalized, ...prev];
+                try { localStorage.setItem('optiflow_orders', JSON.stringify(next)); } catch {}
+                return next;
+              });
+              upsertServiceOrder(normalized).catch(() => {});
+            }}
+            onCompleteOrder={(id) => {
+              setOrders((prev) => {
+                const next = prev.map((o) => (String(o.id) === String(id) ? { ...o, status: 'CONCLUIDA' } : o));
+                try { localStorage.setItem('optiflow_orders', JSON.stringify(next)); } catch {}
+                return next;
+              });
+              completeServiceOrderRemote(id).catch(() => {});
+            }}
             onFocusBox={(target) => {
               if (!target) return;
               setFocusTarget({

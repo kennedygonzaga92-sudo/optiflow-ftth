@@ -208,6 +208,7 @@ export function subscribeFtthRealtime({
   onCableChange,
   onSubscriberChange,
   onFolderChange,
+  onOrderChange,
   onStatusChange,
 } = {}) {
   const channelName = `optiflow-master-sync-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -243,6 +244,14 @@ export function subscribeFtthRealtime({
       'postgres_changes',
       { event: '*', schema: 'public', table: 'ftth_folders' },
       (payload) => onFolderChange(payload)
+    );
+  }
+
+  if (typeof onOrderChange === 'function') {
+    channel.on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'service_orders' },
+      (payload) => onOrderChange(payload)
     );
   }
 
@@ -316,4 +325,75 @@ export async function deleteFolderRemote(folderId) {
     .eq('id', String(folderId));
 
   if (error) throw error;
+}
+
+function mapOrderRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    title: row.title || 'Ordem de Serviço',
+    boxId: row.box_id ?? row.boxId ?? null,
+    boxCode: row.box_code ?? row.boxCode ?? '',
+    lat: row.lat ?? null,
+    lng: row.lng ?? null,
+    status: row.status || 'ABERTA',
+    createdAt: row.created_at_label ?? row.createdAt ?? 'Agora',
+    updated_at: row.updated_at,
+  };
+}
+
+/**
+ * Busca ordens de serviço cadastradas no Supabase.
+ */
+export async function fetchServiceOrders() {
+  const { data, error } = await supabase
+    .from('service_orders')
+    .select('id, title, box_id, box_code, lat, lng, status, created_at_label, updated_at')
+    .order('updated_at', { ascending: false });
+
+  if (error) throw error;
+  return (data ?? []).map(mapOrderRow).filter(Boolean);
+}
+
+/**
+ * Cria ou atualiza uma ordem de serviço no Supabase por ID.
+ */
+export async function upsertServiceOrder(order) {
+  if (!order || order.id === undefined || order.id === null) return null;
+  const payload = {
+    id: String(order.id),
+    title: String(order.title || 'Ordem de Serviço').trim(),
+    box_id: order.boxId ?? order.box_id ?? null,
+    box_code: order.boxCode ?? order.box_code ?? null,
+    lat: Number.isFinite(Number(order.lat)) ? Number(order.lat) : null,
+    lng: Number.isFinite(Number(order.lng)) ? Number(order.lng) : null,
+    status: String(order.status || 'ABERTA').toUpperCase(),
+    created_at_label: order.createdAt ?? order.created_at_label ?? 'Agora',
+    updated_at: new Date().toISOString(),
+  };
+
+  const { data, error } = await supabase
+    .from('service_orders')
+    .upsert(payload, { onConflict: 'id' })
+    .select('id, title, box_id, box_code, lat, lng, status, created_at_label, updated_at')
+    .single();
+
+  if (error) throw error;
+  return mapOrderRow(data);
+}
+
+/**
+ * Marca uma ordem de serviço como CONCLUIDA no Supabase pelo ID.
+ */
+export async function completeServiceOrderRemote(orderId) {
+  if (orderId === undefined || orderId === null) return null;
+  const { data, error } = await supabase
+    .from('service_orders')
+    .update({ status: 'CONCLUIDA', updated_at: new Date().toISOString() })
+    .eq('id', String(orderId))
+    .select('id, title, box_id, box_code, lat, lng, status, created_at_label, updated_at')
+    .maybeSingle();
+
+  if (error) throw error;
+  return mapOrderRow(data);
 }
