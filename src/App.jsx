@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { authenticateUser } from './data/authStore';
 import { SEED_BOXES, SEED_CABLES, SEED_FOLDERS, SEED_POLES } from './data/seedNetwork';
 import {
@@ -128,7 +128,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [user]);
+  }, [user, targetFolder?.id]);
 
 
   const syncViewportBoxes = useCallback(async (bounds) => {
@@ -182,7 +182,7 @@ export default function App() {
     setUser(u); localStorage.setItem("optiflow_session_v1", JSON.stringify(u));
   };
 
-  const activeIds = useMemo(() => {
+  const activeIds = (() => {
     const s = new Set([selectedFolderId]);
     let changed = true;
     while (changed) {
@@ -190,7 +190,7 @@ export default function App() {
       folders.forEach((f) => { if (f.parentId && s.has(f.parentId) && !s.has(f.id)) { s.add(f.id); changed = true; } });
     }
     return s;
-  }, [folders, selectedFolderId]);
+  })();
 
   const roleUpper = String(user?.role || '').toUpperCase();
   const canEdit = roleUpper === 'MASTER' || roleUpper === 'CHEFE';

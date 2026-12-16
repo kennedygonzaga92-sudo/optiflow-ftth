@@ -38,16 +38,17 @@ export default function BoxInspectorDrawer({ box, role, onClose, onUpdateBox }) 
   });
   const [savingPorts, setSavingPorts] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    if (!box?.id || !UUID_REGEX.test(String(box.id))) {
-      setSubsState((prev) => ({ ...prev, items: [], totalCount: 0, page: 1, totalPages: 1, error: null }));
-      return () => {
-        active = false;
-      };
-    }
+  const isValidBoxId = Boolean(box?.id && UUID_REGEX.test(String(box.id)));
 
-    setSubsState((prev) => ({ ...prev, loading: true, error: null }));
+  useEffect(() => {
+    if (!isValidBoxId) return undefined;
+    let active = true;
+
+    Promise.resolve().then(() => {
+      if (!active) return;
+      setSubsState((prev) => ({ ...prev, loading: true, error: null }));
+    });
+
     fetchSubscribersPaged({ ctoBoxId: box.id, page: subsState.page, pageSize: 20 })
       .then((res) => {
         if (!active) return;
@@ -72,11 +73,7 @@ export default function BoxInspectorDrawer({ box, role, onClose, onUpdateBox }) 
     return () => {
       active = false;
     };
-  }, [box?.id, subsState.page]);
-
-  useEffect(() => {
-    setSubsState((prev) => ({ ...prev, page: 1 }));
-  }, [box?.id]);
+  }, [box?.id, isValidBoxId, subsState.page]);
 
   if (!box || typeof box !== 'object') return null;
 
@@ -235,7 +232,7 @@ export default function BoxInspectorDrawer({ box, role, onClose, onUpdateBox }) 
             <div style={{ color: '#fca5a5', fontSize: 11, marginBottom: 4 }}>{subsState.error}</div>
           )}
 
-          {!subsState.loading && subsState.items.length === 0 ? (
+          {!isValidBoxId || (!subsState.loading && subsState.items.length === 0) ? (
             <div style={{ color: '#94a3b8', fontSize: 11 }}>Nenhum assinante vinculado no banco.</div>
           ) : (
             <div style={{ maxHeight: 150, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
