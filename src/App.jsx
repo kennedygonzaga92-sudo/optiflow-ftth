@@ -1,6 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { authenticateUser } from './data/authStore';
 import { SEED_BOXES, SEED_CABLES, SEED_FOLDERS, SEED_POLES } from './data/seedNetwork';
+import {
+  TAUBATE_PINHAL_BOXES,
+  TAUBATE_PINHAL_CABLES,
+  TAUBATE_PINHAL_FOLDERS,
+  TAUBATE_PINHAL_POLES,
+} from './data/taubatePinhalNetwork';
 import FolderLayerSidebar from './components/FolderLayerSidebar';
 import RoleWorkspaceBanner from './components/RoleWorkspaceBanner';
 import SmartCommandBar from './components/SmartCommandBar';
@@ -22,13 +28,19 @@ export default function App() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [folders, setFolders] = useState(SEED_FOLDERS);
-  const [selectedFolderId, setSelectedFolderId] = useState('fld-pa');
+  const [folders, setFolders] = useState(() => {
+    const map = new Map(SEED_FOLDERS.map((x) => [x.id, x]));
+    for (const x of TAUBATE_PINHAL_FOLDERS) map.set(x.id, x);
+    return Array.from(map.values());
+  });
+  const [selectedFolderId, setSelectedFolderId] = useState(() => (
+    TAUBATE_PINHAL_FOLDERS.some((x) => x.id === 'fld-taubate-master') ? 'fld-taubate-master' : 'fld-pa'
+  ));
   const [mode, setMode] = useState('EXECUCAO');
   const [layers, setLayers] = useState({ poles: true, cables: true, ceo: true, cto: true, freePortsOnly: false });
-  const [poles, setPoles] = useState(SEED_POLES);
-  const [boxes, setBoxes] = useState(SEED_BOXES);
-  const [cables, setCables] = useState(SEED_CABLES);
+  const [poles, setPoles] = useState(() => [...SEED_POLES, ...TAUBATE_PINHAL_POLES]);
+  const [boxes, setBoxes] = useState(() => [...SEED_BOXES, ...TAUBATE_PINHAL_BOXES]);
+  const [cables, setCables] = useState(() => [...SEED_CABLES, ...TAUBATE_PINHAL_CABLES]);
   const [toolMode, setToolMode] = useState('INSPECT');
   const [draftCoords, setDraftCoords] = useState([]);
   const [selectedItem, setSelectedItem] = useState(null);

@@ -18,7 +18,14 @@ export default function OpticalPanel({ box, cables }) {
 
   return (
     <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid #1e293b', fontSize: 12 }}>
-      <div style={{ fontWeight: 700, color: '#38bdf8', marginBottom: 8 }}>ENGENHARIA OPTICA (FASE 4)</div>
+      <div style={{ fontWeight: 700, color: '#38bdf8', marginBottom: 6 }}>ENGENHARIA OPTICA (FASE 4)</div>
+      <div style={{ color: '#94a3b8', marginBottom: 8, lineHeight: 1.4 }}>
+        <div>Município: <b style={{ color: '#e2e8f0' }}>{box?.municipality || cables?.[0]?.municipality || 'Rede Regional'}</b></div>
+        {box?.type === 'CTO' && (
+          <div>Portas CTO: <b style={{ color: '#22c55e' }}>{box?.freePorts ?? 0} livres</b> / {box?.capacity ?? 16} cap.</div>
+        )}
+        <div>Extensão trecho: <b style={{ color: '#f59e0b' }}>{totalMeters} m</b></div>
+      </div>
       <div style={{ marginBottom: 8 }}>
         <label style={{ color: '#94a3b8', display: 'block', marginBottom: 4 }}>Fibra (ABNT 1-12)</label>
         <input type='number' min={1} max={144} value={fiberNum} onChange={(e) => setFiberNum(e.target.value)} style={{ width: '100%', padding: 6, borderRadius: 6, border: '1px solid #334155', background: '#020617', color: '#fff' }} />

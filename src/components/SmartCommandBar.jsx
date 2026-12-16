@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { summarizeNetwork } from '../engine/ftthNetworkUtils';
 import { fetchSubscribersPaged } from '../services/ftthService';
 
 export default function SmartCommandBar({
@@ -22,10 +23,16 @@ export default function SmartCommandBar({
 
   const roleUpper = String(role || 'FUNCIONARIO').toUpperCase();
 
-  const ctos = boxes.filter((b) => (b.type || b.box_type) === 'CTO');
-  const totalPorts = ctos.reduce((acc, b) => acc + (Number(b.capacity) || 16), 0);
-  const usedPorts = ctos.reduce((acc, b) => acc + (Number(b.usedPorts ?? b.used_ports) || 0), 0);
-  const freePorts = Math.max(0, totalPorts - usedPorts);
+  const summary = summarizeNetwork({ poles, boxes, cables });
+  const totalPorts = summary.totalCapacity;
+  const freePorts = summary.freePorts;
+  const totalKm = summary.totalKm;
+  const munEntries = Object.entries(summary.byMunicipality || {})
+    .filter(([, m]) => (m.meters || 0) > 0)
+    .map(([name, m]) => ({
+      shortName: name.includes('Pinhal') ? 'Pinhal' : name.split(' - ')[0],
+      km: Number(((m.meters || 0) / 1000).toFixed(1)),
+    }));
   const openOrders = orders.filter((o) => o.status !== 'CONCLUIDA').length;
 
   const handleSelectSubscriber = (sub) => {
@@ -183,7 +190,15 @@ export default function SmartCommandBar({
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', color: '#cbd5e1', flexWrap: 'wrap' }}>
         <span>Postes: <b style={{ color: '#38bdf8' }}>{poles.length}</b></span>
         <span>Caixas: <b style={{ color: '#a855f7' }}>{boxes.length}</b></span>
-        <span>Cabos: <b style={{ color: '#f59e0b' }}>{cables.length}</b></span>
+        <span>
+          Cabos: <b style={{ color: '#f59e0b' }}>{cables.length}</b>{' '}
+          <small style={{ color: '#94a3b8' }}>({totalKm} km)</small>
+          {munEntries.length > 0 && (
+            <small style={{ color: '#64748b', marginLeft: 4 }}>
+              [{munEntries.map((m) => `${m.shortName}: ${m.km}km`).join(' · ')}]
+            </small>
+          )}
+        </span>
         <span>Portas Livres: <b style={{ color: '#22c55e' }}>{freePorts}/{totalPorts}</b></span>
         <span>OS Abertas: <b style={{ color: '#fb7185' }}>{openOrders}</b></span>
       </div>

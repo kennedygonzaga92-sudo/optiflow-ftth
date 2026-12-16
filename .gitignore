@@ -3,3 +3,6 @@ dist/
 .vercel/
 .DS_Store
 .env
+backups/
+sources_archive/
+*.bak

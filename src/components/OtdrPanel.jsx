@@ -44,11 +44,14 @@ export default function OtdrPanel({ cables = [], boxes = [], onHighlightBoxes })
   const [distance, setDistance] = useState('250');
   const [selectedCableId, setSelectedCableId] = useState('');
   const [result, setResult] = useState(null);
+  const activeCable = cables.find((c) => String(c.id) === String(selectedCableId)) || cables[0];
+  const activeFibers = activeCable ? (activeCable.fiberCount ?? 12) : null;
+  const activeLossDb = activeCable ? (activeCable.estimatedLossDb ?? Number((((Number(activeCable.meters) || 350) / 1000) * 0.25).toFixed(2))) : null;
 
   const handleSimulate = (e) => {
     e.preventDefault();
     const distMeters = Math.max(0, Number(distance) || 0);
-    const cable = cables.find((c) => String(c.id) === String(selectedCableId)) || cables[0];
+    const cable = activeCable;
 
     if (!cable) {
       const fallback = boxes.filter((b) => b.type === 'CTO').map((b) => b.id);
@@ -101,6 +104,11 @@ export default function OtdrPanel({ cables = [], boxes = [], onHighlightBoxes })
             </option>
           ))}
         </select>
+      )}
+      {activeCable && (
+        <div style={{ color: '#94a3b8', fontSize: 11, marginBottom: 6 }}>
+          Fibras: <b style={{ color: '#38bdf8' }}>{activeFibers}FO</b> · Perda est.: <b style={{ color: '#f59e0b' }}>{activeLossDb} dB</b>
+        </div>
       )}
 
       <form onSubmit={handleSimulate} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>

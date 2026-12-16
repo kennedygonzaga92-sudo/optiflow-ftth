@@ -148,7 +148,17 @@ export default function NetworkMap({
     if (draftCoords?.length >= 1) {
       L.polyline(draftCoords, { color: '#22d3ee', weight: 2, dashArray: '6 4' }).addTo(group);
     }
-  }, [poles, boxes, remoteBoxes, syncViewportBoxes, cables, draftCoords, impactedIds, toolMode, onSelectBox]);
+
+    const pts = [];
+    poles.forEach((p) => { if (p.lat && p.lng) pts.push([p.lat, p.lng]); });
+    boxes.forEach((b) => { if (b.lat && b.lng) pts.push([b.lat, b.lng]); });
+    cables.forEach((c) => { (c.coords || []).forEach(([la, ln]) => { if (la && ln) pts.push([la, ln]); }); });
+    if (pts.length > 0 && !focusTarget) {
+      try {
+        mapInstance.current.fitBounds(pts, { padding: [30, 30], maxZoom: 16 });
+      } catch {}
+    }
+  }, [poles, boxes, remoteBoxes, syncViewportBoxes, cables, draftCoords, impactedIds, toolMode, onSelectBox, focusTarget]);
 
   const handleLocateMe = () => {
     if (!navigator.geolocation || !mapInstance.current) return;
