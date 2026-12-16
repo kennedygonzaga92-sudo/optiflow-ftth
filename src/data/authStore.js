@@ -12,13 +12,47 @@ function hasSupabaseConfig() {
   return Boolean(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY);
 }
 
+function parseStoredSession() {
+  try {
+    const raw = localStorage.getItem('optiflow_session_v1');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') {
+      localStorage.removeItem('optiflow_session_v1');
+      return null;
+    }
+    return parsed;
+  } catch {
+    try {
+      localStorage.removeItem('optiflow_session_v1');
+    } catch {
+      // ignora erro de armazenamento
+    }
+    return null;
+  }
+}
+
 export function getUsers() {
-  const raw = localStorage.getItem(KEY);
-  if (!raw) {
-    localStorage.setItem(KEY, JSON.stringify(INITIAL_USERS));
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) {
+      localStorage.setItem(KEY, JSON.stringify(INITIAL_USERS));
+      return INITIAL_USERS;
+    }
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      localStorage.setItem(KEY, JSON.stringify(INITIAL_USERS));
+      return INITIAL_USERS;
+    }
+    return parsed;
+  } catch {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(INITIAL_USERS));
+    } catch {
+      // ignora erro de armazenamento
+    }
     return INITIAL_USERS;
   }
-  return JSON.parse(raw);
 }
 
 export function loginUser(username, password) {
@@ -99,11 +133,7 @@ export async function getActiveMasterSession() {
     }
   }
 
-  try {
-    return JSON.parse(localStorage.getItem('optiflow_session_v1')) || null;
-  } catch {
-    return null;
-  }
+  return parseStoredSession();
 }
 
 export async function signOutMasterAccount(currentUser) {
