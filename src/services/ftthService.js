@@ -460,3 +460,41 @@ export async function upsertNetworkPole(pole) {
   if (error) throw error;
   return mapPoleRow(data);
 }
+
+/**
+ * Cria ou atualiza um assinante vinculado a uma CTO no Supabase.
+ */
+export async function upsertSubscriber(subscriber) {
+  if (!subscriber) return null;
+  const payload = {
+    id: subscriber.id ? String(subscriber.id) : `sub-${Date.now()}`,
+    external_code: subscriber.external_code ?? subscriber.externalCode ?? null,
+    full_name: String(subscriber.full_name ?? subscriber.fullName ?? '').trim(),
+    phone: subscriber.phone ?? null,
+    address: subscriber.address ?? null,
+    neighborhood: subscriber.neighborhood ?? null,
+    city: subscriber.city ?? null,
+    lat: Number.isFinite(Number(subscriber.lat)) ? Number(subscriber.lat) : null,
+    lng: Number.isFinite(Number(subscriber.lng)) ? Number(subscriber.lng) : null,
+    cto_box_id: subscriber.cto_box_id ?? subscriber.ctoBoxId ?? null,
+    port_number: subscriber.port_number ?? subscriber.portNumber ?? null,
+    onu_serial: subscriber.onu_serial ?? subscriber.onuSerial ?? null,
+    plan_name: subscriber.plan_name ?? subscriber.planName ?? null,
+    status: subscriber.status || 'ATIVO',
+  };
+
+  if (!payload.full_name) {
+    throw new Error('Nome do assinante é obrigatório.');
+  }
+
+  const { data, error } = await supabase
+    .from('subscribers')
+    .upsert(payload, { onConflict: 'id' })
+    .select(
+      'id, external_code, full_name, phone, address, neighborhood, city, lat, lng, cto_box_id, port_number, onu_serial, plan_name, status'
+    )
+    .single();
+
+  if (error) throw error;
+  return data;
+}

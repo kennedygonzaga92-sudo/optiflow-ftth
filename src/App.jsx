@@ -56,6 +56,7 @@ export default function App() {
   const [toolMode, setToolMode] = useState('INSPECT');
   const [draftCoords, setDraftCoords] = useState([]);
   const [selectedItem, setSelectedItem] = useState(null);
+  const [subscriberRevision, setSubscriberRevision] = useState(0);
   const [impactedIds, setImpactedIds] = useState([]);
   const [focusTarget, setFocusTarget] = useState(null);
   const [onlyFreePorts, setOnlyFreePorts] = useState(false);
@@ -290,6 +291,10 @@ export default function App() {
           next[idx] = { ...next[idx], ...mapped };
           return next;
         });
+      },
+      onSubscriberChange: (payload) => {
+        if (!payload) return;
+        setSubscriberRevision((n) => n + 1);
       },
       onFolderChange: (payload) => {
         const eventType = payload?.eventType;
@@ -712,6 +717,7 @@ export default function App() {
             <BoxInspectorDrawer
               box={selectedItem}
               role={user.role}
+              subscriberRevision={subscriberRevision}
               onClose={() => setSelectedItem(null)}
               onUpdateBox={(updated) => {
                 setSelectedItem(updated);

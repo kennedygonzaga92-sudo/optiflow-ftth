@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { fetchSubscribersPaged, updateBoxUsedPorts } from '../services/ftthService';
+import { fetchSubscribersPaged, updateBoxUsedPorts, upsertSubscriber } from '../services/ftthService';
 
 const ABNT_COLORS = [
   { num: 1, name: 'Verde', hex: '#22c55e', text: '#052e16' },
@@ -27,7 +27,7 @@ const SPLITTER_LOSS = {
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export default function BoxInspectorDrawer({ box, role, onClose, onUpdateBox }) {
+export default function BoxInspectorDrawer({ box, role, onClose, onUpdateBox, subscriberRevision = 0 }) {
   const [subsState, setSubsState] = useState({
     items: [],
     totalCount: 0,
@@ -36,6 +36,15 @@ export default function BoxInspectorDrawer({ box, role, onClose, onUpdateBox }) 
     loading: false,
     error: null,
   });
+  const [subForm, setSubForm] = useState({
+    full_name: '',
+    port_number: '',
+    plan_name: '',
+    onu_serial: '',
+    status: 'ATIVO',
+  });
+  const [savingSub, setSavingSub] = useState(false);
+  const [subFeedback, setSubFeedback] = useState(null);
   const [savingPorts, setSavingPorts] = useState(false);
 
   const isValidBoxId = Boolean(box?.id && UUID_REGEX.test(String(box.id)));
@@ -73,7 +82,7 @@ export default function BoxInspectorDrawer({ box, role, onClose, onUpdateBox }) 
     return () => {
       active = false;
     };
-  }, [box?.id, isValidBoxId, subsState.page]);
+  }, [box?.id, isValidBoxId, subsState.page, subscriberRevision]);
 
   if (!box || typeof box !== 'object') return null;
 
@@ -286,6 +295,81 @@ export default function BoxInspectorDrawer({ box, role, onClose, onUpdateBox }) 
             </div>
           )}
         </div>
+
+        {role === 'master' && isValidBoxId && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!subForm.full_name.trim() || savingSub) return;
+              setSavingSub(true);
+              setSubFeedback(null);
+              try {
+                await upsertSubscriber({
+                  full_name: subForm.full_name.trim(),
+                  port_number: subForm.port_number ? Number(subForm.port_number) : null,
+                  plan_name: subForm.plan_name.trim() || null,
+                  onu_serial: subForm.onu_serial.trim() || null,
+                  status: subForm.status || 'ATIVO',
+                  cto_box_id: box.id,
+                  city: box.city || null,
+                  lat: box.lat ?? null,
+                  lng: box.lng ?? null,
+                });
+                setSubForm({ full_name: '', port_number: '', plan_name: '', onu_serial: '', status: 'ATIVO' });
+                setSubFeedback('Assinante salvo na CTO.');
+                const res = await fetchSubscribersPaged({ ctoBoxId: box.id, page: subsState.page, pageSize: 20 });
+                setSubsState((prev) => ({
+                  ...prev,
+                  items: res.items,
+                  totalCount: res.totalCount,
+                  page: res.page,
+                  totalPages: res.totalPages,
+                  loading: false,
+                  error: null,
+                }));
+              } catch (err) {
+                setSubFeedback(err?.message || 'Erro ao salvar assinante.');
+              } finally {
+                setSavingSub(false);
+              }
+            }}
+            style={{ marginBottom: 10, padding: 8, borderRadius: 6, background: '#0f172a', border: '1px solid #334155', display: 'flex', flexDirection: 'column', gap: 6 }}
+          >
+            <div style={{ fontWeight: 700, fontSize: 11, color: '#e2e8f0' }}>Vincular Assinante à CTO</div>
+            <input
+              type="text"
+              placeholder="Nome completo do assinante"
+              value={subForm.full_name}
+              onChange={(e) => setSubForm((p) => ({ ...p, full_name: e.target.value }))}
+              style={{ background: '#1e293b', border: '1px solid #475569', color: '#f8fafc', borderRadius: 4, padding: '4px 6px', fontSize: 11 }}
+            />
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input
+                type="number"
+                min="1"
+                placeholder="Porta"
+                value={subForm.port_number}
+                onChange={(e) => setSubForm((p) => ({ ...p, port_number: e.target.value }))}
+                style={{ width: 68, background: '#1e293b', border: '1px solid #475569', color: '#f8fafc', borderRadius: 4, padding: '4px 6px', fontSize: 11 }}
+              />
+              <input
+                type="text"
+                placeholder="Plano / ONU"
+                value={subForm.plan_name}
+                onChange={(e) => setSubForm((p) => ({ ...p, plan_name: e.target.value }))}
+                style={{ flex: 1, minWidth: 0, background: '#1e293b', border: '1px solid #475569', color: '#f8fafc', borderRadius: 4, padding: '4px 6px', fontSize: 11 }}
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={savingSub || !subForm.full_name.trim()}
+              style={{ background: '#0ea5e9', color: '#fff', border: 'none', borderRadius: 4, padding: '5px 8px', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
+            >
+              {savingSub ? 'Salvando...' : 'Salvar Assinante'}
+            </button>
+            {subFeedback && <div style={{ fontSize: 10, color: '#38bdf8' }}>{subFeedback}</div>}
+          </form>
+        )}
 
         <a
           href={mapsUrl}
