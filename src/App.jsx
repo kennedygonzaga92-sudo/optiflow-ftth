@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getActiveMasterSession, signInMasterAccount, signOutMasterAccount, subscribeMasterAuthChanges } from './data/authStore';
 import { SEED_BOXES, SEED_CABLES, SEED_FOLDERS, SEED_POLES } from './data/seedNetwork';
 import {
@@ -13,6 +13,7 @@ import SmartCommandBar from './components/SmartCommandBar';
 import FieldOpsDrawer from './components/FieldOpsDrawer';
 import AiCopilotDrawer from './components/AiCopilotDrawer';
 import BoxInspectorDrawer from './components/BoxInspectorDrawer';
+import MasterAlertBanner from './components/MasterAlertBanner';
 import { buildDemoNetwork, exportNetworkToKml } from './utils/demoAndKml';
 import NetworkMap from './components/NetworkMap';
 import OtdrPanel from './components/OtdrPanel';
@@ -57,6 +58,32 @@ export default function App() {
   const [draftCoords, setDraftCoords] = useState([]);
   const [selectedItem, setSelectedItem] = useState(null);
   const [subscriberRevision, setSubscriberRevision] = useState(0);
+  const [masterAlerts, setMasterAlerts] = useState([]);
+  const selectedItemIdRef = useRef(selectedItem?.id ?? null);
+  useEffect(() => {
+  }, [selectedItem?.id]);
+
+
+  const pushMasterAlert = useCallback((entityLabel, payload) => {
+    const u = user || {};
+    const fallbackActor = u.name || u.nome || u.email || u.username || u.id || 'Operador Master';
+    const ev = payload?.eventType || 'ALTERAÇÃO';
+    const actionLabel = ev === 'INSERT' ? 'ADICIONOU' : ev === 'UPDATE' ? 'ATUALIZOU' : ev === 'DELETE' ? 'EXCLUIU' : ev;
+    const verb = ev === 'INSERT' ? 'adicionou' : ev === 'UPDATE' ? 'atualizou' : ev === 'DELETE' ? 'excluiu' : 'alterou';
+    const record = payload?.new || payload?.old || {};
+    const detail = record.name || record.nome || record.code || record.titulo || record.title || (record.id ? `#${String(record.id).slice(0, 8)}` : '');
+    const actorName = record.updated_by_name || record.actor_name || record.modified_by || fallbackActor;
+    const timeLabel = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const entry = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      actionLabel,
+      actorName,
+      summary: `${verb} ${entityLabel}${detail ? ` (${detail})` : ''}.`,
+      timeLabel,
+    };
+    setMasterAlerts((prev) => [entry, ...prev].slice(0, 3));
+  }, [user]);
+
   const [impactedIds, setImpactedIds] = useState([]);
   const [focusTarget, setFocusTarget] = useState(null);
   const [onlyFreePorts, setOnlyFreePorts] = useState(false);
@@ -189,7 +216,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [user, targetFolder?.id]);
+  }, [user, targetFolder?.id, pushMasterAlert]);
 
   useEffect(() => {
     if (!user) return;
@@ -294,7 +321,12 @@ export default function App() {
       },
       onSubscriberChange: (payload) => {
         if (!payload) return;
-        setSubscriberRevision((n) => n + 1);
+        pushMasterAlert('assinante', payload);
+        const changedBoxId = payload?.new?.cto_box_id ?? payload?.new?.box_id ?? payload?.old?.cto_box_id ?? payload?.old?.box_id ?? null;
+        const activeBoxId = selectedItemIdRef.current;
+        if (!changedBoxId || !activeBoxId || String(changedBoxId) === String(activeBoxId)) {
+          setSubscriberRevision((n) => n + 1);
+        }
       },
       onFolderChange: (payload) => {
         const eventType = payload?.eventType;
@@ -372,7 +404,7 @@ export default function App() {
     return () => {
       unsubscribe();
     };
-  }, [user, targetFolder?.id]);
+  }, [user, targetFolder?.id, pushMasterAlert]);
 
 
   const syncViewportBoxes = useCallback(async (bounds) => {
@@ -607,7 +639,13 @@ export default function App() {
   };
 
   return (
-    <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
+    <>
+      <MasterAlertBanner
+        alerts={masterAlerts}
+        onDismiss={(id) => setMasterAlerts((prev) => prev.filter((item) => item.id !== id))}
+        onClearAll={() => setMasterAlerts([])}
+      />
+      <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
       <header style={{ height: 48, background: '#0f172a', borderBottom: '1px solid #1e293b', padding: '0 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div><b style={{ color: '#38bdf8' }}>OPTIFLOW FTTH</b> <span style={{ fontSize: 12, color: '#94a3b8' }}>• {user.role} • Engenharia FTTH</span></div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -730,5 +768,6 @@ export default function App() {
         )}
       </div>
     </div>
+    </>
   );
 }
