@@ -207,6 +207,7 @@ export function subscribeFtthRealtime({
   onBoxChange,
   onCableChange,
   onSubscriberChange,
+  onFolderChange,
   onStatusChange,
 } = {}) {
   const channelName = `optiflow-master-sync-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -237,6 +238,14 @@ export function subscribeFtthRealtime({
     );
   }
 
+  if (typeof onFolderChange === 'function') {
+    channel.on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'ftth_folders' },
+      (payload) => onFolderChange(payload)
+    );
+  }
+
   channel.subscribe((status) => {
     if (typeof onStatusChange === 'function') {
       onStatusChange(status);
@@ -246,4 +255,65 @@ export function subscribeFtthRealtime({
   return () => {
     supabase.removeChannel(channel);
   };
+}
+
+/**
+ * Busca pastas e subpastas FTTH cadastradas no Supabase.
+ */
+export async function fetchFolders() {
+  const { data, error } = await supabase
+    .from('ftth_folders')
+    .select('id, name, parent_id, municipality, updated_at')
+    .order('name', { ascending: true });
+
+  if (error) throw error;
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    name: row.name,
+    parentId: row.parent_id ?? null,
+    municipality: row.municipality ?? null,
+    updated_at: row.updated_at,
+  }));
+}
+
+/**
+ * Cria ou atualiza uma pasta/subpasta no Supabase.
+ */
+export async function upsertFolder(folder) {
+  if (!folder?.id || !folder?.name) return null;
+  const payload = {
+    id: String(folder.id),
+    name: String(folder.name).trim(),
+    parent_id: folder.parentId ?? folder.parent_id ?? null,
+    municipality: folder.municipality ?? null,
+    updated_at: new Date().toISOString(),
+  };
+
+  const { data, error } = await supabase
+    .from('ftth_folders')
+    .upsert(payload, { onConflict: 'id' })
+    .select('id, name, parent_id, municipality, updated_at')
+    .single();
+
+  if (error) throw error;
+  return {
+    id: data.id,
+    name: data.name,
+    parentId: data.parent_id ?? null,
+    municipality: data.municipality ?? null,
+    updated_at: data.updated_at,
+  };
+}
+
+/**
+ * Remove uma pasta/subpasta no Supabase pelo ID.
+ */
+export async function deleteFolderRemote(folderId) {
+  if (!folderId) return;
+  const { error } = await supabase
+    .from('ftth_folders')
+    .delete()
+    .eq('id', String(folderId));
+
+  if (error) throw error;
 }

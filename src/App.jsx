@@ -20,7 +20,12 @@ import OpticalPanel from './components/OpticalPanel';
 import { calcMeters, parseKmlOrKmz } from './engine/kmlImporter';
 import { filterNetworkByMunicipality } from './engine/ftthNetworkUtils';
 import { createFiberCable, createNetworkBox, fetchBoxesInBounds, fetchFiberCables } from './services/ftthService';
-import { subscribeFtthRealtime } from './services/ftthService';
+import {
+  deleteFolderRemote,
+  fetchFolders,
+  subscribeFtthRealtime,
+  upsertFolder,
+} from './services/ftthService';
 
 export default function App() {
   const [user, setUser] = useState(() => {
@@ -135,6 +140,19 @@ export default function App() {
       })
       .catch(() => {});
 
+    fetchFolders()
+      .then((remoteFolders) => {
+        if (!active || !Array.isArray(remoteFolders) || !remoteFolders.length) return;
+        setFolders((prev) => {
+          const map = new Map(prev.map((x) => [String(x.id), x]));
+          for (const rf of remoteFolders) {
+            map.set(String(rf.id), { ...map.get(String(rf.id)), ...rf });
+          }
+          return Array.from(map.values());
+        });
+      })
+      .catch(() => {});
+
     return () => {
       active = false;
     };
@@ -205,6 +223,80 @@ export default function App() {
         const mapped = mapCableRow(row);
         if (!Array.isArray(mapped.coords) || mapped.coords.length < 2) return;
         setCables((prev) => {
+          const idx = prev.findIndex((item) => String(item.id) === String(mapped.id));
+          if (idx === -1) return [...prev, mapped];
+          const next = [...prev];
+          next[idx] = { ...next[idx], ...mapped };
+          return next;
+          onFolderChange: (payload) => {
+        const eventType = payload?.eventType;
+        if (eventType === 'DELETE') {
+          const oldId = payload?.old?.id;
+          if (!oldId) return;
+          setFolders((prev) => {
+            const toRemove = new Set([String(oldId)]);
+            let added = true;
+            while (added) {
+              added = false;
+              for (const f of prev) {
+                if (f.parentId && toRemove.has(String(f.parentId)) && !toRemove.has(String(f.id))) {
+                  toRemove.add(String(f.id));
+                  added = true;
+                }
+              }
+            }
+            const next = prev.filter((item) => !toRemove.has(String(item.id)));
+            return next.length ? next : prev;
+          });
+          return;
+        }
+        const row = payload?.new;
+        if (!row?.id || !row?.name) return;
+        const mapped = {
+          id: String(row.id),
+          name: row.name,
+          parentId: row.parent_id ?? row.parentId ?? null,
+          municipality: row.municipality ?? null,
+        };
+        setFolders((prev) => {
+          const idx = prev.findIndex((item) => String(item.id) === String(mapped.id));
+          if (idx === -1) return [...prev, mapped];
+          const next = [...prev];
+          next[idx] = { ...next[idx], ...mapped };
+          return next;
+        });
+      },
+      onFolderChange: (payload) => {
+        const eventType = payload?.eventType;
+        if (eventType === 'DELETE') {
+          const oldId = payload?.old?.id;
+          if (!oldId) return;
+          setFolders((prev) => {
+            const toRemove = new Set([String(oldId)]);
+            let added = true;
+            while (added) {
+              added = false;
+              for (const f of prev) {
+                if (f.parentId && toRemove.has(String(f.parentId)) && !toRemove.has(String(f.id))) {
+                  toRemove.add(String(f.id));
+                  added = true;
+                }
+              }
+            }
+            const next = prev.filter((item) => !toRemove.has(String(item.id)));
+            return next.length ? next : prev;
+          });
+          return;
+        }
+        const row = payload?.new;
+        if (!row?.id || !row?.name) return;
+        const mapped = {
+          id: String(row.id),
+          name: row.name,
+          parentId: row.parent_id ?? row.parentId ?? null,
+          municipality: row.municipality ?? null,
+        };
+        setFolders((prev) => {
           const idx = prev.findIndex((item) => String(item.id) === String(mapped.id));
           if (idx === -1) return [...prev, mapped];
           const next = [...prev];
@@ -432,6 +524,9 @@ export default function App() {
     if (toRemove.has(selectedFolderId)) {
       setSelectedFolderId(nextFolders[0].id);
     }
+    for (const remId of toRemove) {
+      deleteFolderRemote(remId).catch(() => {});
+    }
   };
 
   return (
@@ -479,7 +574,11 @@ export default function App() {
       <div className="optiflow-workspace">
                   <OtdrPanel cables={vCables} boxes={vBoxes} onHighlightBoxes={setImpactedIds} />
         <div className="optiflow-sidebar">
-          <FolderLayerSidebar folders={folders} selectedFolderId={selectedFolderId} onSelectFolder={setSelectedFolderId} onAddFolder={(name, parentId) => setFolders((p) => [...p, { id: 'fld-' + Date.now(), name, parentId }])} layers={layers} onToggleLayer={(k) => setLayers((p) => ({ ...p, [k]: !p[k] }))} onDeleteFolder={deleteFolder} canEdit={canEdit} />
+          <FolderLayerSidebar folders={folders} selectedFolderId={selectedFolderId} onSelectFolder={setSelectedFolderId} onAddFolder={(name, parentId) => {
+            const newFolder = { id: 'fld-' + Date.now(), name, parentId: parentId || null };
+            setFolders((p) => [...p, newFolder]);
+            upsertFolder(newFolder).catch(() => {});
+          }} layers={layers} onToggleLayer={(k) => setLayers((p) => ({ ...p, [k]: !p[k] }))} onDeleteFolder={deleteFolder} canEdit={canEdit} />
           <AiCopilotDrawer
             role={user.role}
             boxes={vBoxes.length ? vBoxes : boxes}
