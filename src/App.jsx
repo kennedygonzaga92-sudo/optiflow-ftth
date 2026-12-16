@@ -18,6 +18,7 @@ import NetworkMap from './components/NetworkMap';
 import OtdrPanel from './components/OtdrPanel';
 import OpticalPanel from './components/OpticalPanel';
 import { calcMeters, parseKmlOrKmz } from './engine/kmlImporter';
+import { filterNetworkByMunicipality } from './engine/ftthNetworkUtils';
 import { createFiberCable, createNetworkBox, fetchBoxesInBounds, fetchFiberCables } from './services/ftthService';
 
 export default function App() {
