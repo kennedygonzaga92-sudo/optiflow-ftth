@@ -192,3 +192,58 @@ export async function fetchSubscribersPaged({
     totalPages: Math.max(1, Math.ceil(totalCount / safeSize)),
   };
 }
+
+/**
+ * Assina eventos em tempo real (INSERT, UPDATE, DELETE) nas tabelas FTTH.
+ * Retorna função de limpeza (unsubscribe) para evitar vazamento em 1.000+ sessões.
+ * @param {{
+ *   onBoxChange?: (payload: any) => void,
+ *   onCableChange?: (payload: any) => void,
+ *   onSubscriberChange?: (payload: any) => void,
+ *   onStatusChange?: (status: string) => void,
+ * }} handlers
+ */
+export function subscribeFtthRealtime({
+  onBoxChange,
+  onCableChange,
+  onSubscriberChange,
+  onStatusChange,
+} = {}) {
+  const channelName = `optiflow-master-sync-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+  const channel = supabase.channel(channelName);
+
+  if (typeof onBoxChange === 'function') {
+    channel.on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'network_boxes' },
+      (payload) => onBoxChange(payload)
+    );
+  }
+
+  if (typeof onCableChange === 'function') {
+    channel.on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'fiber_cables' },
+      (payload) => onCableChange(payload)
+    );
+  }
+
+  if (typeof onSubscriberChange === 'function') {
+    channel.on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'subscribers' },
+      (payload) => onSubscriberChange(payload)
+    );
+  }
+
+  channel.subscribe((status) => {
+    if (typeof onStatusChange === 'function') {
+      onStatusChange(status);
+    }
+  });
+
+  return () => {
+    supabase.removeChannel(channel);
+  };
+}
