@@ -1,4 +1,4 @@
-import { signInMasterAccount } from '../data/authStore';
+import { signInMasterAccount } from '../data/authStore.js';
 
 const BIOMETRIC_CREDS_STORAGE_KEY = 'optiflow_biometric_creds_v1';
 

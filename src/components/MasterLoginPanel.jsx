@@ -18,12 +18,15 @@ export default function MasterLoginPanel({
 
   const [regName, setRegName] = useState('');
   const [regUsername, setRegUsername] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+  const [regWhatsapp, setRegWhatsapp] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [regRole, setRegRole] = useState('MASTER');
 
   const [recoveryChannel, setRecoveryChannel] = useState('email'); // 'email' | 'whatsapp'
   const [recoveryIdentifier, setRecoveryIdentifier] = useState('');
+  const [recoveryEmail, setRecoveryEmail] = useState('');
   const [recoveryPhone, setRecoveryPhone] = useState('');
   const [recoveryCode, setRecoveryCode] = useState('');
   const [recoveryNewPassword, setRecoveryNewPassword] = useState('');
@@ -70,6 +73,8 @@ export default function MasterLoginPanel({
       const result = await registerMasterAccount({
         name: regName,
         username: regUsername,
+        email: regEmail,
+        whatsapp: regWhatsapp,
         password: regPassword,
         role: regRole,
       });
@@ -82,6 +87,8 @@ export default function MasterLoginPanel({
       onPasswordChange?.(regPassword);
       setRegName('');
       setRegUsername('');
+      setRegEmail('');
+      setRegWhatsapp('');
       setRegPassword('');
       setRegConfirmPassword('');
       setInfoMessage(`Login "${result.user.username}" criado com sucesso!`);
@@ -103,6 +110,7 @@ export default function MasterLoginPanel({
       const res = await requestPasswordRecovery({
         identifier: recoveryIdentifier || username,
         channel: recoveryChannel,
+        email: recoveryEmail,
         phone: recoveryPhone,
       });
       if (!res?.ok) {
@@ -133,6 +141,7 @@ export default function MasterLoginPanel({
       const res = await resetMasterPassword({
         identifier: recoveryIdentifier || username,
         channel: recoveryChannel,
+        email: recoveryEmail,
         phone: recoveryPhone,
         code: recoveryCode,
         newPassword: recoveryNewPassword,
@@ -314,6 +323,29 @@ export default function MasterLoginPanel({
             />
 
             <label style={{ display: 'block', fontSize: 11, color: '#cbd5e1', marginBottom: 4 }}>
+              E-mail de recuperação (obrigatório se não informar WhatsApp)
+            </label>
+            <input
+              type="email"
+              value={regEmail}
+              disabled={busy}
+              onChange={(e) => setRegEmail(e.target.value)}
+              placeholder="Ex: kennedy@empresa.com"
+              style={inputStyle}
+            />
+
+            <label style={{ display: 'block', fontSize: 11, color: '#cbd5e1', marginBottom: 4 }}>
+              WhatsApp com DDD (obrigatório se não informar E-mail)
+            </label>
+            <input
+              value={regWhatsapp}
+              disabled={busy}
+              onChange={(e) => setRegWhatsapp(e.target.value)}
+              placeholder="Ex: 35999999999"
+              style={inputStyle}
+            />
+
+            <label style={{ display: 'block', fontSize: 11, color: '#cbd5e1', marginBottom: 4 }}>
               Perfil de acesso
             </label>
             <select
@@ -405,17 +437,31 @@ export default function MasterLoginPanel({
 
             <form onSubmit={handleRequestCode}>
               <label style={{ display: 'block', fontSize: 11, color: '#cbd5e1', marginBottom: 4 }}>
-                {recoveryChannel === 'whatsapp' ? 'Usuário da conta *' : 'E-mail ou usuário cadastrado *'}
+                Usuário ou login (opcional se informar o dado do canal)
               </label>
               <input
                 value={recoveryIdentifier}
                 disabled={busy}
                 onChange={(e) => setRecoveryIdentifier(e.target.value)}
-                placeholder={recoveryChannel === 'whatsapp' ? 'Ex: master ou kennedy' : 'Ex: master ou master@empresa.com'}
+                placeholder="Ex: master ou kennedy"
                 style={inputStyle}
               />
 
-              {recoveryChannel === 'whatsapp' && (
+              {recoveryChannel === 'email' ? (
+                <>
+                  <label style={{ display: 'block', fontSize: 11, color: '#cbd5e1', marginBottom: 4 }}>
+                    E-mail cadastrado *
+                  </label>
+                  <input
+                    type="email"
+                    value={recoveryEmail}
+                    disabled={busy}
+                    onChange={(e) => setRecoveryEmail(e.target.value)}
+                    placeholder="Ex: kennedy@empresa.com"
+                    style={inputStyle}
+                  />
+                </>
+              ) : (
                 <>
                   <label style={{ display: 'block', fontSize: 11, color: '#cbd5e1', marginBottom: 4 }}>
                     WhatsApp com DDD *

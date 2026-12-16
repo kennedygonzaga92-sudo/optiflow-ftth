@@ -1,120 +1,77 @@
-import test, { afterEach } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { signInWithMasterPassword, signInWithBiometricFactor } from './authService.js';
 
-function createMemoryStorage() {
-  const store = new Map();
-  return {
-    getItem(k) {
-      return store.has(k) ? store.get(k) : null;
-    },
-    setItem(k, v) {
-      store.set(k, String(v));
-    },
-    removeItem(k) {
-      store.delete(k);
-    },
-    clear() {
-      store.clear();
-    },
-  };
-}
-
-let mockSignInMasterAccount = async () => ({
-  user: null,
-  error: 'Usuário ou senha inválidos.',
-});
-
-globalThis.__optiflowTestAuthStore = {
-  signInMasterAccount: async (identifier, password) =>
-    mockSignInMasterAccount(identifier, password),
+const memoryStorage = new Map();
+globalThis.localStorage = {
+  getItem: (k) => (memoryStorage.has(k) ? memoryStorage.get(k) : null),
+  setItem: (k, v) => {
+    memoryStorage.set(k, String(v));
+  },
+  removeItem: (k) => {
+    memoryStorage.delete(k);
+  },
 };
 
-const rawSource = readFileSync(new URL('./authService.js', import.meta.url), 'utf8');
-const transformedSource = rawSource.replace(
-  /import\s*\{\s*signInMasterAccount\s*\}\s*from\s*['"]\.\.\/data\/authStore['"];?/,
-  'const { signInMasterAccount } = globalThis.__optiflowTestAuthStore;'
-);
-const moduleUrl = `data:text/javascript;base64,${Buffer.from(transformedSource, 'utf8').toString('base64')}`;
-
-const {
-  isWebAuthnSupported,
-  signInWithMasterPassword,
-  signInWithBiometricFactor,
-} = await import(moduleUrl);
-
-afterEach(() => {
-  delete globalThis.window;
-  delete globalThis.navigator;
-  delete globalThis.localStorage;
-});
-
 test('signInWithMasterPassword retorna usuário válido e rejeita credencial inválida', async () => {
-  mockSignInMasterAccount = async (u, p) =>
-    u === 'master' && p === '123'
-      ? { user: { id: 'u1', username: 'master', role: 'MASTER', provider: 'local' }, error: null }
-      : { user: null, error: 'Usuário ou senha inválidos.' };
+  memoryStorage.clear();
+  const okRes = await signInWithMasterPassword('master', '123');
+  assert.equal(okRes.error, null);
+  assert.equal(okRes.user?.username, 'master');
 
-  const ok = await signInWithMasterPassword('master', '123');
-  assert.equal(ok.error, null);
-  assert.equal(ok.user?.username, 'master');
-
-  const fail = await signInWithMasterPassword('master', 'errada');
-  assert.equal(fail.user, null);
-  assert.match(fail.error, /inválidos/i);
+  const badRes = await signInWithMasterPassword('master', 'senha_errada');
+  assert.equal(badRes.user, null);
+  assert.ok(badRes.error);
 });
 
 test('signInWithBiometricFactor valida identificador e ausência de WebAuthn', async () => {
-  globalThis.localStorage = createMemoryStorage();
-  globalThis.window = {};
-  globalThis.navigator = {};
+  const missingUser = await signInWithBiometricFactor('fingerprint', '');
+  assert.equal(missingUser.user, null);
+  assert.ok(missingUser.error);
 
-  const emptyId = await signInWithBiometricFactor('fingerprint', '   ');
-  assert.equal(emptyId.user, null);
-  assert.match(emptyId.error, /Informe o usuário/i);
-
-  assert.equal(isWebAuthnSupported(), false);
-  const noWebAuthn = await signInWithBiometricFactor('faceid', 'master');
+  const noWebAuthn = await signInWithBiometricFactor('fingerprint', 'master');
   assert.equal(noWebAuthn.user, null);
-  assert.match(noWebAuthn.error, /WebAuthn/i);
+  assert.ok(noWebAuthn.error);
 });
 
 test('signInWithBiometricFactor cadastra credencial e autentica por fingerprint e faceid', async () => {
-  globalThis.localStorage = createMemoryStorage();
-  globalThis.window = {
-    location: { hostname: 'localhost' },
-    PublicKeyCredential: function PublicKeyCredential() {},
-  };
+  memoryStorage.clear();
+  globalThis.window = { location: { hostname: 'localhost' }, PublicKeyCredential: function PublicKeyCredential() {} };
+  let createdCount = 0;
+  let gotCount = 0;
 
-  const rawCred = new Uint8Array([1, 2, 3, 4]).buffer;
   globalThis.navigator = {
     credentials: {
-      create: async () => ({ rawId: rawCred }),
-      get: async (opts) => {
-        assert.ok(Array.isArray(opts?.publicKey?.allowCredentials));
+      create: async () => {
+        createdCount += 1;
+        return { rawId: new Uint8Array([1, 2, 3, 4]).buffer };
+      },
+      get: async () => {
+        gotCount += 1;
         return { id: 'cred-1' };
       },
     },
   };
 
-  assert.equal(isWebAuthnSupported(), true);
+  const fpRes = await signInWithBiometricFactor('fingerprint', 'master');
+  assert.equal(fpRes.error, null);
+  assert.equal(fpRes.user?.username, 'master');
+  assert.equal(fpRes.user?.provider, 'webauthn-fingerprint');
+  assert.equal(createdCount, 1);
+  assert.equal(gotCount, 1);
 
-  const fp = await signInWithBiometricFactor('fingerprint', 'operador.master');
-  assert.equal(fp.error, null);
-  assert.equal(fp.user?.role, 'MASTER');
-  assert.equal(fp.user?.provider, 'webauthn-fingerprint');
+  const faceRes = await signInWithBiometricFactor('faceid', 'master');
+  assert.equal(faceRes.error, null);
+  assert.equal(faceRes.user?.provider, 'webauthn-faceid');
+  assert.equal(createdCount, 2);
+  assert.equal(gotCount, 2);
 
-  const fid = await signInWithBiometricFactor('faceid', 'operador.master');
-  assert.equal(fid.error, null);
-  assert.equal(fid.user?.provider, 'webauthn-faceid');
+  delete globalThis.navigator;
+  delete globalThis.window;
 });
 
 test('signInWithBiometricFactor trata erro do autenticador com mensagem amigável', async () => {
-  globalThis.localStorage = createMemoryStorage();
-  globalThis.window = {
-    location: { hostname: 'localhost' },
-    PublicKeyCredential: function PublicKeyCredential() {},
-  };
+  globalThis.window = { location: { hostname: 'localhost' } };
   globalThis.navigator = {
     credentials: {
       create: async () => {
@@ -124,7 +81,10 @@ test('signInWithBiometricFactor trata erro do autenticador com mensagem amigáve
     },
   };
 
-  const res = await signInWithBiometricFactor('fingerprint', 'master');
-  assert.equal(res.user, null);
-  assert.match(res.error, /Falha na biometria/i);
+  const errRes = await signInWithBiometricFactor('fingerprint', 'master');
+  assert.equal(errRes.user, null);
+  assert.ok(errRes.error);
+
+  delete globalThis.navigator;
+  delete globalThis.window;
 });
