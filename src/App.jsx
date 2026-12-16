@@ -20,6 +20,7 @@ import OpticalPanel from './components/OpticalPanel';
 import { calcMeters, parseKmlOrKmz } from './engine/kmlImporter';
 import { filterNetworkByMunicipality } from './engine/ftthNetworkUtils';
 import { createFiberCable, createNetworkBox, fetchBoxesInBounds, fetchFiberCables } from './services/ftthService';
+import { subscribeFtthRealtime } from './services/ftthService';
 
 export default function App() {
   const [user, setUser] = useState(() => {
@@ -136,6 +137,85 @@ export default function App() {
 
     return () => {
       active = false;
+    };
+  }, [user, targetFolder?.id]);
+
+  useEffect(() => {
+    if (!user) return;
+
+    const fallbackFolderId = targetFolder?.id || 'fld-taubate-master';
+
+    const mapBoxRow = (row) => {
+      const capacity = Number(row.capacity) || 16;
+      const usedPorts = Number(row.usedPorts ?? row.used_ports) || 0;
+      return {
+        ...row,
+        type: row.type || row.box_type || 'CTO',
+        usedPorts,
+        freePorts: Math.max(0, capacity - usedPorts),
+        folderId: row.folderId || fallbackFolderId,
+        status: row.status || 'EXECUCAO',
+      };
+    };
+
+    const mapCableRow = (row) => {
+      const geoCoords = Array.isArray(row.path_geojson?.coordinates)
+        ? row.path_geojson.coordinates.map(([lng, lat]) => [Number(lat), Number(lng)])
+        : [];
+      const coords = Array.isArray(row.coords) && row.coords.length ? row.coords : geoCoords;
+      return {
+        ...row,
+        coords,
+        meters: Number(row.length_meters ?? row.meters) || 0,
+        folderId: row.folderId || fallbackFolderId,
+        status: row.status || 'EXECUCAO',
+      };
+    };
+
+    const unsubscribe = subscribeFtthRealtime({
+      onBoxChange: (payload) => {
+        const eventType = payload?.eventType;
+        if (eventType === 'DELETE') {
+          const oldId = payload?.old?.id;
+          if (!oldId) return;
+          setBoxes((prev) => prev.filter((item) => String(item.id) !== String(oldId)));
+          return;
+        }
+        const row = payload?.new;
+        if (!row?.id) return;
+        const mapped = mapBoxRow(row);
+        setBoxes((prev) => {
+          const idx = prev.findIndex((item) => String(item.id) === String(mapped.id));
+          if (idx === -1) return [...prev, mapped];
+          const next = [...prev];
+          next[idx] = { ...next[idx], ...mapped };
+          return next;
+        });
+      },
+      onCableChange: (payload) => {
+        const eventType = payload?.eventType;
+        if (eventType === 'DELETE') {
+          const oldId = payload?.old?.id;
+          if (!oldId) return;
+          setCables((prev) => prev.filter((item) => String(item.id) !== String(oldId)));
+          return;
+        }
+        const row = payload?.new;
+        if (!row?.id) return;
+        const mapped = mapCableRow(row);
+        if (!Array.isArray(mapped.coords) || mapped.coords.length < 2) return;
+        setCables((prev) => {
+          const idx = prev.findIndex((item) => String(item.id) === String(mapped.id));
+          if (idx === -1) return [...prev, mapped];
+          const next = [...prev];
+          next[idx] = { ...next[idx], ...mapped };
+          return next;
+        });
+      },
+    });
+
+    return () => {
+      unsubscribe();
     };
   }, [user, targetFolder?.id]);
 
