@@ -80,7 +80,7 @@ export default function BoxInspectorDrawer({ box, role, onClose, onUpdateBox }) 
 
   if (!box || typeof box !== 'object') return null;
 
-  try {
+  {
     const roleUpper = String(role || 'FUNCIONARIO').toUpperCase();
     const canEdit = roleUpper === 'MASTER' || roleUpper === 'CHEFE';
 
@@ -307,12 +307,6 @@ export default function BoxInspectorDrawer({ box, role, onClose, onUpdateBox }) 
         >
           Abrir Rota no Google Maps
         </a>
-      </div>
-    );
-  } catch (err) {
-    return (
-      <div style={{ padding: 10, background: '#450a0a', color: '#fecaca', borderRadius: 8, fontSize: 11 }}>
-        Erro ao exibir ficha da caixa: {String(err?.message || err)}
       </div>
     );
   }

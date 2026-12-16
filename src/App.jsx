@@ -18,7 +18,7 @@ import NetworkMap from './components/NetworkMap';
 import OtdrPanel from './components/OtdrPanel';
 import OpticalPanel from './components/OpticalPanel';
 import { calcMeters, parseKmlOrKmz } from './engine/kmlImporter';
-import { createFiberCable, createNetworkBox, fetchBoxesInBounds, fetchFiberCables, fetchSubscribersPaged } from './services/ftthService';
+import { createFiberCable, createNetworkBox, fetchBoxesInBounds, fetchFiberCables } from './services/ftthService';
 
 export default function App() {
   const [user, setUser] = useState(() => {
@@ -148,7 +148,7 @@ export default function App() {
           }));
         return mapped.length ? [...prev, ...mapped] : prev;
       });
-    } catch (_) {}
+    } catch (err) { console.error('[OptiFlow FTTH] syncViewportBoxes:', err); }
   }, [targetFolder?.id]);
 
   const handleLoadDemo = () => {
