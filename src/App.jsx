@@ -24,9 +24,11 @@ import {
   completeServiceOrderRemote,
   deleteFolderRemote,
   fetchFolders,
+  fetchNetworkPoles,
   fetchServiceOrders,
   subscribeFtthRealtime,
   upsertFolder,
+  upsertNetworkPole,
   upsertServiceOrder,
 } from './services/ftthService';
 
@@ -169,6 +171,20 @@ export default function App() {
       })
       .catch(() => {});
 
+    fetchNetworkPoles()
+      .then((remotePoles) => {
+        if (!active || !Array.isArray(remotePoles) || !remotePoles.length) return;
+        setPoles((prev) => {
+          const map = new Map(prev.map((p) => [String(p.id), p]));
+          for (const rp of remotePoles) {
+            const key = String(rp.id);
+            map.set(key, { ...map.get(key), ...rp });
+          }
+          return Array.from(map.values());
+        });
+      })
+      .catch(() => {});
+
     return () => {
       active = false;
     };
@@ -239,6 +255,35 @@ export default function App() {
         const mapped = mapCableRow(row);
         if (!Array.isArray(mapped.coords) || mapped.coords.length < 2) return;
         setCables((prev) => {
+          const idx = prev.findIndex((item) => String(item.id) === String(mapped.id));
+          if (idx === -1) return [...prev, mapped];
+          const next = [...prev];
+          next[idx] = { ...next[idx], ...mapped };
+          return next;
+        });
+      },
+      onPoleChange: (payload) => {
+        const eventType = payload?.eventType;
+        if (eventType === 'DELETE') {
+          const oldId = payload?.old?.id;
+          if (!oldId) return;
+          setPoles((prev) => prev.filter((item) => String(item.id) !== String(oldId)));
+          return;
+        }
+        const row = payload?.new;
+        if (!row?.id) return;
+        const lat = Number(row.lat);
+        const lng = Number(row.lng);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+        const mapped = {
+          id: String(row.id),
+          folderId: row.folder_id ?? null,
+          code: row.code || '',
+          lat,
+          lng,
+          status: row.status || 'EXECUCAO',
+        };
+        setPoles((prev) => {
           const idx = prev.findIndex((item) => String(item.id) === String(mapped.id));
           if (idx === -1) return [...prev, mapped];
           const next = [...prev];
@@ -433,7 +478,16 @@ export default function App() {
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
 
     if (toolMode === 'ADD_POLE') {
-      setPoles((p) => [...p, { id: `pst-${Date.now()}`, folderId: targetFolder.id, code: `PST-${Math.floor(100 + Math.random() * 899)}`, lat, lng, status: mode }]);
+      const newPole = {
+        id: `pst-${Date.now()}`,
+        folderId: targetFolder.id,
+        code: `PST-${Math.floor(100 + Math.random() * 899)}`,
+        lat,
+        lng,
+        status: mode,
+      };
+      setPoles((p) => [...p, newPole]);
+      upsertNetworkPole(newPole).catch(() => {});
     } else if (toolMode === 'ADD_CTO' || toolMode === 'ADD_CEO') {
       const type = toolMode === 'ADD_CTO' ? 'CTO' : 'CEO';
       const draftBox = {
@@ -491,7 +545,12 @@ export default function App() {
     if (!file || !canEdit) return;
     try {
       const { importedPoles, importedCables } = await parseKmlOrKmz(file, targetFolder.id, mode);
-      if (importedPoles.length) setPoles((p) => [...p, ...importedPoles]);
+      if (importedPoles.length) {
+        setPoles((p) => [...p, ...importedPoles]);
+        for (const pole of importedPoles) {
+          upsertNetworkPole(pole).catch(() => {});
+        }
+      }
       if (importedCables.length) setCables((c) => [...c, ...importedCables]);
       setSelectedItem({ kml: file.name, postes: importedPoles.length, cabos: importedCables.length });
     } catch (err) { setError(err.message); }

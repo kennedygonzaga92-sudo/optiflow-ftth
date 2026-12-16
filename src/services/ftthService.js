@@ -206,6 +206,7 @@ export async function fetchSubscribersPaged({
 export function subscribeFtthRealtime({
   onBoxChange,
   onCableChange,
+  onPoleChange,
   onSubscriberChange,
   onFolderChange,
   onOrderChange,
@@ -228,6 +229,14 @@ export function subscribeFtthRealtime({
       'postgres_changes',
       { event: '*', schema: 'public', table: 'fiber_cables' },
       (payload) => onCableChange(payload)
+    );
+  }
+
+  if (typeof onPoleChange === 'function') {
+    channel.on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'network_poles' },
+      (payload) => onPoleChange(payload)
     );
   }
 
@@ -396,4 +405,58 @@ export async function completeServiceOrderRemote(orderId) {
 
   if (error) throw error;
   return mapOrderRow(data);
+}
+
+function mapPoleRow(row) {
+  if (!row) return null;
+  return {
+    id: String(row.id),
+    folderId: row.folder_id ?? row.folderId ?? null,
+    code: row.code || '',
+    lat: Number(row.lat),
+    lng: Number(row.lng),
+    status: row.status || 'EXECUCAO',
+    updated_at: row.updated_at,
+  };
+}
+
+/**
+ * Busca postes cadastrados no Supabase.
+ */
+export async function fetchNetworkPoles() {
+  const { data, error } = await supabase
+    .from('network_poles')
+    .select('id, folder_id, code, lat, lng, status, updated_at');
+
+  if (error) throw error;
+  return (data ?? []).map(mapPoleRow).filter((p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng));
+}
+
+/**
+ * Cria ou atualiza um poste no Supabase por ID.
+ */
+export async function upsertNetworkPole(pole) {
+  if (!pole || pole.id === undefined || pole.id === null) return null;
+  const lat = Number(pole.lat);
+  const lng = Number(pole.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+
+  const payload = {
+    id: String(pole.id),
+    folder_id: pole.folderId ?? pole.folder_id ?? null,
+    code: pole.code || `PST-${String(pole.id).slice(-4)}`,
+    lat,
+    lng,
+    status: pole.status || 'EXECUCAO',
+    updated_at: new Date().toISOString(),
+  };
+
+  const { data, error } = await supabase
+    .from('network_poles')
+    .upsert(payload, { onConflict: 'id' })
+    .select('id, folder_id, code, lat, lng, status, updated_at')
+    .single();
+
+  if (error) throw error;
+  return mapPoleRow(data);
 }
