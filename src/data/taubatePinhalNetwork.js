@@ -2,7 +2,7 @@
 export const TAUBATE_PINHAL_FOLDERS = [
   {
     "id": "fld-pa",
-    "name": "Parauapebas - PA",
+    "name": "Região Base",
     "parentId": null
   },
   {
@@ -12,7 +12,7 @@ export const TAUBATE_PINHAL_FOLDERS = [
   },
   {
     "id": "fld-nrt",
-    "name": "Setor Norte",
+    "name": "Setor Principal",
     "parentId": "fld-pa"
   },
   {

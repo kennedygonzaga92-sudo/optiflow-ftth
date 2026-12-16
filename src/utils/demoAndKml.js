@@ -25,7 +25,7 @@ export function buildDemoNetwork(folderId = 'default') {
       capacity: 24,
       usedPorts: 8,
       status: 'EXECUCAO',
-      notes: 'Emenda tronco alimentador - Parauapebas',
+      notes: 'Emenda tronco alimentador',
     },
     {
       id: 'b-demo-cto1',
