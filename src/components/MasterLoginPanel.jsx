@@ -150,8 +150,9 @@ export default function MasterLoginPanel({
         onAuthError?.(res?.error || 'Não foi possível redefinir a senha.');
         return;
       }
-      if (res.username) {
-        onUsernameChange?.(res.username);
+      const loginIdentifier = res.username || recoveryEmail.trim() || recoveryIdentifier.trim();
+      if (loginIdentifier) {
+        onUsernameChange?.(loginIdentifier);
       }
       onPasswordChange?.(recoveryNewPassword);
       setRecoveryCode('');
@@ -169,6 +170,10 @@ export default function MasterLoginPanel({
   const switchPanelMode = (nextMode) => {
     setPanelMode(nextMode);
     setInfoMessage('');
+    if (nextMode !== 'recovery') {
+      setWhatsappUrl('');
+      setGeneratedCodePreview('');
+    }
     onClearError?.();
   };
 
@@ -322,8 +327,11 @@ export default function MasterLoginPanel({
               style={inputStyle}
             />
 
+            <p style={{ fontSize: 11, color: '#94a3b8', marginBottom: 8 }}>
+              Preencha pelo menos um canal de recuperação (E-mail ou WhatsApp).
+            </p>
             <label style={{ display: 'block', fontSize: 11, color: '#cbd5e1', marginBottom: 4 }}>
-              E-mail de recuperação (obrigatório se não informar WhatsApp)
+              E-mail de recuperação
             </label>
             <input
               type="email"
@@ -335,7 +343,7 @@ export default function MasterLoginPanel({
             />
 
             <label style={{ display: 'block', fontSize: 11, color: '#cbd5e1', marginBottom: 4 }}>
-              WhatsApp com DDD (obrigatório se não informar E-mail)
+              WhatsApp com DDD
             </label>
             <input
               value={regWhatsapp}
@@ -398,6 +406,9 @@ export default function MasterLoginPanel({
                 onClick={() => {
                   setRecoveryChannel('email');
                   setWhatsappUrl('');
+                  setGeneratedCodePreview('');
+                  setRecoveryCode('');
+                  setRecoveryCodeSent(false);
                   onClearError?.();
                 }}
                 style={{
@@ -411,13 +422,16 @@ export default function MasterLoginPanel({
                   cursor: busy ? 'not-allowed' : 'pointer',
                 }}
               >
-                Por E-mail / Usuário
+                E-mail
               </button>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => {
                   setRecoveryChannel('whatsapp');
+                  setGeneratedCodePreview('');
+                  setRecoveryCode('');
+                  setRecoveryCodeSent(false);
                   onClearError?.();
                 }}
                 style={{
