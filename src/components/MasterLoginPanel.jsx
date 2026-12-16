@@ -112,7 +112,7 @@ export default function MasterLoginPanel({
       setRecoveryCodeSent(true);
       if (res.code) {
         setGeneratedCodePreview(res.code);
-        setRecoveryCode(res.code);
+        setRecoveryCode('');
       }
       if (res.whatsappUrl) {
         setWhatsappUrl(res.whatsappUrl);
@@ -405,7 +405,7 @@ export default function MasterLoginPanel({
 
             <form onSubmit={handleRequestCode}>
               <label style={{ display: 'block', fontSize: 11, color: '#cbd5e1', marginBottom: 4 }}>
-                {recoveryChannel === 'whatsapp' ? 'Usuário da conta (opcional)' : 'E-mail ou usuário cadastrado *'}
+                {recoveryChannel === 'whatsapp' ? 'Usuário da conta *' : 'E-mail ou usuário cadastrado *'}
               </label>
               <input
                 value={recoveryIdentifier}
