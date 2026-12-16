@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { isWebAuthnSupported, signInWithBiometricFactor, signInWithMasterPassword } from '../services/authService';
+import { signInWithMasterPassword } from '../services/authService';
 import { registerMasterAccount, requestPasswordRecovery, resetMasterPassword } from '../data/authStore';
 
 export default function MasterLoginPanel({
@@ -15,8 +15,6 @@ export default function MasterLoginPanel({
   onAuthSuccess,
 }) {
   const [panelMode, setPanelMode] = useState('login'); // 'login' | 'register' | 'recovery'
-  const [authMethod, setAuthMethod] = useState('fingerprint');
-  const [biometricBusy, setBiometricBusy] = useState(false);
 
   const [regName, setRegName] = useState('');
   const [regUsername, setRegUsername] = useState('');
@@ -36,8 +34,7 @@ export default function MasterLoginPanel({
 
   const [infoMessage, setInfoMessage] = useState('');
 
-  const webAuthnAvailable = isWebAuthnSupported();
-  const busy = Boolean(submittingAuth || biometricBusy || recoveryBusy);
+  const busy = Boolean(submittingAuth || recoveryBusy);
 
   const handlePasswordSubmit = async (e) => {
     e.preventDefault();
@@ -54,24 +51,6 @@ export default function MasterLoginPanel({
       onAuthSuccess?.(result.user);
     } finally {
       onSetSubmittingAuth?.(false);
-    }
-  };
-
-  const handleBiometricLogin = async (factor) => {
-    if (busy) return;
-    setAuthMethod(factor);
-    setInfoMessage('');
-    onClearError?.();
-    setBiometricBusy(true);
-    try {
-      const result = await signInWithBiometricFactor(factor, username);
-      if (!result?.user || result?.error) {
-        onAuthError?.(result?.error || 'Falha na autenticação biométrica.');
-        return;
-      }
-      onAuthSuccess?.(result.user);
-    } finally {
-      setBiometricBusy(false);
     }
   };
 
@@ -171,7 +150,6 @@ export default function MasterLoginPanel({
       setRecoveryCodeSent(false);
       setGeneratedCodePreview('');
       setWhatsappUrl('');
-      setAuthMethod('password');
       setPanelMode('login');
       setInfoMessage(res.message || 'Senha atualizada! Entre agora com sua nova senha.');
     } finally {
@@ -181,12 +159,6 @@ export default function MasterLoginPanel({
 
   const switchPanelMode = (nextMode) => {
     setPanelMode(nextMode);
-    setInfoMessage('');
-    onClearError?.();
-  };
-
-  const selectMethod = (nextMethod) => {
-    setAuthMethod(nextMethod);
     setInfoMessage('');
     onClearError?.();
   };
@@ -229,7 +201,7 @@ export default function MasterLoginPanel({
       >
         <h1 style={{ fontSize: 20, fontWeight: 700, marginBottom: 4 }}>OptiFlow FTTH</h1>
         <p style={{ fontSize: 12, color: '#94a3b8', marginBottom: 14 }}>
-          Acesso Operador Master • Biometria, Senha, Cadastro e Recuperação
+          Acesso Operador Master • Senha, Cadastro e Recuperação
         </p>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginBottom: 14 }}>
@@ -287,61 +259,7 @@ export default function MasterLoginPanel({
         </div>
 
         {panelMode === 'login' && (
-          <>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginBottom: 14 }}>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => selectMethod('fingerprint')}
-                style={{
-                  padding: '8px 6px',
-                  borderRadius: 8,
-                  border: authMethod === 'fingerprint' ? '1px solid #38bdf8' : '1px solid #334155',
-                  background: authMethod === 'fingerprint' ? '#0369a1' : '#020617',
-                  color: '#fff',
-                  fontSize: 11,
-                  fontWeight: 700,
-                  cursor: busy ? 'not-allowed' : 'pointer',
-                }}
-              >
-                Impressão digital
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => selectMethod('faceid')}
-                style={{
-                  padding: '8px 6px',
-                  borderRadius: 8,
-                  border: authMethod === 'faceid' ? '1px solid #38bdf8' : '1px solid #334155',
-                  background: authMethod === 'faceid' ? '#0369a1' : '#020617',
-                  color: '#fff',
-                  fontSize: 11,
-                  fontWeight: 700,
-                  cursor: busy ? 'not-allowed' : 'pointer',
-                }}
-              >
-                FaceID
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => selectMethod('password')}
-                style={{
-                  padding: '8px 6px',
-                  borderRadius: 8,
-                  border: authMethod === 'password' ? '1px solid #38bdf8' : '1px solid #334155',
-                  background: authMethod === 'password' ? '#0369a1' : '#020617',
-                  color: '#fff',
-                  fontSize: 11,
-                  fontWeight: 700,
-                  cursor: busy ? 'not-allowed' : 'pointer',
-                }}
-              >
-                Senha normal
-              </button>
-            </div>
-
+          <form onSubmit={handlePasswordSubmit}>
             <label style={{ display: 'block', fontSize: 11, color: '#cbd5e1', marginBottom: 4 }}>
               Usuário ou e-mail
             </label>
@@ -353,58 +271,22 @@ export default function MasterLoginPanel({
               style={inputStyle}
             />
 
-            {authMethod === 'fingerprint' && (
-              <div style={{ marginBottom: 10 }}>
-                <p style={{ fontSize: 12, color: '#94a3b8', marginBottom: 10 }}>
-                  {webAuthnAvailable
-                    ? 'Autentique com a impressão digital vinculada ao dispositivo.'
-                    : 'Biometria não detectada neste navegador; você também pode usar Senha normal.'}
-                </p>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => handleBiometricLogin('fingerprint')}
-                  style={primaryBtnStyle}
-                >
-                  {biometricBusy && authMethod === 'fingerprint' ? 'Lendo impressão digital...' : 'Entrar com Impressão digital'}
-                </button>
-              </div>
-            )}
+            <label style={{ display: 'block', fontSize: 11, color: '#cbd5e1', marginBottom: 4 }}>
+              Senha
+            </label>
+            <input
+              type="password"
+              value={password}
+              disabled={busy}
+              onChange={(e) => onPasswordChange?.(e.target.value)}
+              placeholder="Senha (ex: 123)"
+              style={inputStyle}
+            />
 
-            {authMethod === 'faceid' && (
-              <div style={{ marginBottom: 10 }}>
-                <p style={{ fontSize: 12, color: '#94a3b8', marginBottom: 10 }}>
-                  {webAuthnAvailable
-                    ? 'Autentique com FaceID / reconhecimento facial do dispositivo.'
-                    : 'FaceID não detectado neste navegador; você também pode usar Senha normal.'}
-                </p>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => handleBiometricLogin('faceid')}
-                  style={primaryBtnStyle}
-                >
-                  {biometricBusy && authMethod === 'faceid' ? 'Validando FaceID...' : 'Entrar com FaceID'}
-                </button>
-              </div>
-            )}
-
-            {authMethod === 'password' && (
-              <form onSubmit={handlePasswordSubmit}>
-                <input
-                  type="password"
-                  value={password}
-                  disabled={busy}
-                  onChange={(e) => onPasswordChange?.(e.target.value)}
-                  placeholder="Senha (ex: 123)"
-                  style={inputStyle}
-                />
-                <button type="submit" disabled={busy} style={primaryBtnStyle}>
-                  {submittingAuth ? 'Entrando...' : 'Entrar com Senha normal'}
-                </button>
-              </form>
-            )}
-          </>
+            <button type="submit" disabled={busy} style={primaryBtnStyle}>
+              {submittingAuth ? 'Entrando...' : 'Entrar'}
+            </button>
+          </form>
         )}
 
         {panelMode === 'register' && (
