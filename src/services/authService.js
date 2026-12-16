@@ -85,7 +85,8 @@ export async function signInWithBiometricFactor(factor, rawIdentifier) {
   const accountKey = `${cleanUser.toLowerCase()}::${mode}`;
   const existingCred = credsMap[accountKey];
   const challenge = toChallengeBytes(`${accountKey}`);
-  const rpId = window.location.hostname || 'localhost';
+  const rawHost = window.location.hostname || 'localhost';
+  const rpId = rawHost === '127.0.0.1' ? 'localhost' : rawHost;
 
   try {
     if (!existingCred?.credentialId && typeof navigator.credentials.create === 'function') {
