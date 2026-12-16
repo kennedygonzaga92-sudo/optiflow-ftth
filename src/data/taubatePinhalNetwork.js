@@ -27,7 +27,7 @@ export const TAUBATE_PINHAL_FOLDERS = [
   },
   {
     "id": "fld-taub-05",
-    "name": "05 Santo Antonio do Pinhal SP",
+    "name": "Santo Antônio do Pinhal - SP",
     "parentId": null
   }
 ];

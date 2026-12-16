@@ -13,7 +13,7 @@ export default function FolderLayerSidebar({ folders, selectedFolderId, onSelect
       <div>
         <div style={{ fontSize: 12, fontWeight: 700, color: '#38bdf8', marginBottom: 8 }}>PASTAS</div>
         {folders.map((f) => (
-          <button key={f.id} onClick={() => onSelectFolder(f.id)} style={{ display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px', paddingLeft: f.parentId ? 20 : 8, marginBottom: 4, borderRadius: 6, border: f.id === selectedFolderId ? '1px solid #0284c7' : '1px solid transparent', background: f.id === selectedFolderId ? 'rgba(2,132,199,0.2)' : 'transparent', color: '#e2e8f0', fontSize: 12, cursor: 'pointer' }}>
+          <button key={f.id} onClick={() => onSelectFolder(f.id)} style={{ display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px', paddingLeft: f.parentId ? 22 : 10, boxSizing: 'border-box', marginBottom: 4, borderRadius: 6, border: f.id === selectedFolderId ? '1px solid #0284c7' : '1px solid transparent', background: f.id === selectedFolderId ? 'rgba(2,132,199,0.2)' : 'transparent', color: '#e2e8f0', fontSize: 12, cursor: 'pointer' }}>
             {f.name}
           </button>
         ))}
