@@ -11,6 +11,8 @@ export default function SmartCommandBar({
   onLocateItem,
   onFilterFreePorts,
   onlyFreePorts,
+  selectedMunicipality = 'ALL',
+  onSelectMunicipality = () => {},
   onExportJson,
   onExportKml,
   onLoadDemo,
@@ -204,6 +206,25 @@ export default function SmartCommandBar({
       </div>
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <select
+          value={selectedMunicipality}
+          onChange={(e) => onSelectMunicipality(e.target.value)}
+          aria-label="Filtrar por município"
+          style={{
+            padding: '5px 8px',
+            borderRadius: 6,
+            border: '1px solid #334155',
+            background: '#0f172a',
+            color: '#e2e8f0',
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          <option value="ALL">Todos os municípios</option>
+          <option value="Taubaté - SP">Taubaté - SP</option>
+          <option value="Santo Antônio do Pinhal - SP">Santo Antônio do Pinhal - SP</option>
+        </select>
+
         <button
           type="button"
           onClick={onFilterFreePorts}

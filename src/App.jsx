@@ -81,6 +81,7 @@ export default function App() {
     }
   }, [orders, saveOrders]);
 
+  const [selectedMunicipality, setSelectedMunicipality] = useState('ALL');
   const targetFolder = folders.find((f) => f.id === selectedFolderId && f.parentId) || folders.find((f) => f.parentId) || folders[0];
 
   useEffect(() => {
@@ -266,9 +267,10 @@ export default function App() {
     } catch (err) { setError(err.message); }
   };
 
-  const vPoles = poles.filter((x) => activeIds.has(x.folderId) && x.status === effectiveMode);
-  const vBoxes = boxes.filter((x) => activeIds.has(x.folderId) && x.status === effectiveMode && (x.type === 'CEO' ? layers.ceo : layers.cto) && (!layers.freePortsOnly || x.freePorts > 0));
-  const vCables = cables.filter((x) => activeIds.has(x.folderId) && x.status === effectiveMode);
+  const munFiltered = filterNetworkByMunicipality({ folders, poles, boxes, cables }, selectedMunicipality);
+  const vPoles = munFiltered.poles.filter((x) => activeIds.has(x.folderId) && x.status === effectiveMode);
+  const vBoxes = munFiltered.boxes.filter((x) => activeIds.has(x.folderId) && x.status === effectiveMode && (x.type === 'CEO' ? layers.ceo : layers.cto) && (!layers.freePortsOnly || x.freePorts > 0));
+  const vCables = munFiltered.cables.filter((x) => activeIds.has(x.folderId) && x.status === effectiveMode);
 
   if (!user) {
     return (
@@ -303,6 +305,8 @@ export default function App() {
         cables={vCables}
         orders={orders}
         onlyFreePorts={onlyFreePorts}
+        selectedMunicipality={selectedMunicipality}
+        onSelectMunicipality={setSelectedMunicipality}
         onFilterFreePorts={() => setOnlyFreePorts((v) => !v)}
         onLocateItem={(item) => { if (!item) return; const safeItem = { ...item, lat: Number(item.lat ?? -6.065), lng: Number(item.lng ?? -49.899) }; setFocusTarget({ ...safeItem, _ts: Date.now() }); setSelectedItem(safeItem); }}
         onExportJson={handleExportJson}

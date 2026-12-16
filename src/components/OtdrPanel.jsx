@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { extractFiberCount, estimateCableLossDb } from '../engine/ftthNetworkUtils';
 
 function haversineMeters(lat1, lon1, lat2, lon2) {
   const R = 6371000;
@@ -45,8 +46,8 @@ export default function OtdrPanel({ cables = [], boxes = [], onHighlightBoxes })
   const [selectedCableId, setSelectedCableId] = useState('');
   const [result, setResult] = useState(null);
   const activeCable = cables.find((c) => String(c.id) === String(selectedCableId)) || cables[0];
-  const activeFibers = activeCable ? (activeCable.fiberCount ?? 12) : null;
-  const activeLossDb = activeCable ? (activeCable.estimatedLossDb ?? Number((((Number(activeCable.meters) || 350) / 1000) * 0.25).toFixed(2))) : null;
+  const activeFibers = activeCable ? (activeCable.fiberCount ?? extractFiberCount(activeCable.code || activeCable.name || '')) : null;
+  const activeLossDb = activeCable ? (activeCable.estimatedLossDb ?? estimateCableLossDb(activeCable.meters || 350, activeFibers || 24)) : null;
 
   const handleSimulate = (e) => {
     e.preventDefault();

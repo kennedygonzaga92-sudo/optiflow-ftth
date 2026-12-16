@@ -60,3 +60,19 @@ export function summarizeNetwork({ folders = [], poles = [], boxes = [], cables 
     byMunicipality,
   };
 }
+
+export function filterNetworkByMunicipality({ folders = [], poles = [], boxes = [], cables = [] }, municipality = 'ALL') {
+  if (!municipality || municipality === 'ALL') {
+    return { poles, boxes, cables };
+  }
+  const folderMap = new Map(folders.map((f) => [f.id, f]));
+  const match = (item) => {
+    const mun = item.municipality || inferMunicipality(item, folderMap.get(item.folderId)?.name);
+    return mun === municipality;
+  };
+  return {
+    poles: poles.filter(match),
+    boxes: boxes.filter(match),
+    cables: cables.filter(match),
+  };
+}
