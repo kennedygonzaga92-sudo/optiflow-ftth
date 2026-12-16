@@ -6,11 +6,6 @@ export const TAUBATE_PINHAL_FOLDERS = [
     "parentId": null
   },
   {
-    "id": "fld-ctr",
-    "name": "Centro",
-    "parentId": "fld-pa"
-  },
-  {
     "id": "fld-nrt",
     "name": "Setor Principal",
     "parentId": "fld-pa"
