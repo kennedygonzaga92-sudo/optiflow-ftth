@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { getActiveMasterSession, signInMasterAccount, signOutMasterAccount, subscribeMasterAuthChanges } from './data/authStore';
+import { getActiveMasterSession, signOutMasterAccount, subscribeMasterAuthChanges } from './data/authStore';
 import { SEED_BOXES, SEED_CABLES, SEED_FOLDERS, SEED_POLES } from './data/seedNetwork';
 import {
   TAUBATE_PINHAL_BOXES,
@@ -14,6 +14,7 @@ import FieldOpsDrawer from './components/FieldOpsDrawer';
 import AiCopilotDrawer from './components/AiCopilotDrawer';
 import BoxInspectorDrawer from './components/BoxInspectorDrawer';
 import MasterAlertBanner from './components/MasterAlertBanner';
+import MasterLoginPanel from './components/MasterLoginPanel';
 import { createFtthRealtimeController } from './services/ftthRealtimeOrchestrator';
 import { buildDemoNetwork, exportNetworkToKml } from './utils/demoAndKml';
 import NetworkMap from './components/NetworkMap';
@@ -309,23 +310,13 @@ export default function App() {
     };
   }, []);
 
-  const login = async (e) => {
-    e.preventDefault();
-    if (submittingAuth) return;
-    setSubmittingAuth(true);
-    setError('');
-    try {
-      const { user: u, error: authErr } = await signInMasterAccount(username, password);
-      if (!u || authErr) {
-        setError(authErr || 'Usuario ou senha invalidos.');
-        return;
-      }
-      setUser(u);
-      try { localStorage.setItem("optiflow_session_v1", JSON.stringify(u)); } catch {}
-    } finally {
-      setSubmittingAuth(false);
-    }
-  };
+  const completeMasterLogin = useCallback((u) => {
+    if (!u) return;
+    setUser(u);
+    try { localStorage.setItem("optiflow_session_v1", JSON.stringify(u)); } catch {}
+  }, []);
+
+
 
   const activeIds = (() => {
     const s = new Set([selectedFolderId]);
@@ -434,16 +425,18 @@ export default function App() {
 
   if (!user) {
     return (
-      <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-        <form onSubmit={login} style={{ width: '100%', maxWidth: 360, background: '#0f172a', border: '1px solid #1e293b', borderRadius: 14, padding: 24 }}>
-          <h1 style={{ fontSize: 20, fontWeight: 700 }}>OptiFlow FTTH</h1>
-          <p style={{ fontSize: 12, color: '#94a3b8', marginBottom: 14 }}>Engenharia FTTH • Mapa GIS, Cabos e KML/KMZ</p>
-          <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder='Usuario' style={{ width: '100%', padding: 8, borderRadius: 8, border: '1px solid #334155', background: '#020617', color: '#fff', marginBottom: 10 }} />
-          <input type='password' value={password} onChange={(e) => setPassword(e.target.value)} placeholder='Senha (123)' style={{ width: '100%', padding: 8, borderRadius: 8, border: '1px solid #334155', background: '#020617', color: '#fff', marginBottom: 10 }} />
-          {error && <p style={{ fontSize: 12, color: '#f87171', marginBottom: 8 }}>{error}</p>}
-          <button type='submit' style={{ width: '100%', padding: 10, borderRadius: 8, border: 'none', background: '#0284c7', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>Entrar</button>
-        </form>
-      </div>
+      <MasterLoginPanel
+        username={username}
+        password={password}
+        error={error}
+        submittingAuth={submittingAuth}
+        onSetSubmittingAuth={setSubmittingAuth}
+        onUsernameChange={setUsername}
+        onPasswordChange={setPassword}
+        onClearError={() => setError('')}
+        onAuthError={setError}
+        onAuthSuccess={completeMasterLogin}
+      />
     );
   }
 
