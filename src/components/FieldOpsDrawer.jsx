@@ -10,8 +10,8 @@ export default function FieldOpsDrawer({
 }) {
   const [title, setTitle] = useState('');
   const [boxId, setBoxId] = useState('');
-  const roleUpper = String(role || 'FUNCIONARIO').toUpperCase();
-  const canCreate = roleUpper === 'CHEFE' || roleUpper === 'MASTER';
+  const roleUpper = String(role || 'SECUNDARIO').toUpperCase();
+  const canCreate = roleUpper === 'MASTER';
 
   const handleAdd = (e) => {
     e.preventDefault();

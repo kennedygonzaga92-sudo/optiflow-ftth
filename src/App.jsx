@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getActiveMasterSession, signOutMasterAccount, subscribeMasterAuthChanges } from './data/authStore';
 import { SEED_BOXES, SEED_CABLES, SEED_FOLDERS, SEED_POLES } from './data/seedNetwork';
 import {
@@ -8,10 +8,9 @@ import {
   TAUBATE_PINHAL_POLES,
 } from './data/taubatePinhalNetwork';
 import FolderLayerSidebar from './components/FolderLayerSidebar';
+import FieldNotesBlock from './components/FieldNotesBlock';
 import RoleWorkspaceBanner from './components/RoleWorkspaceBanner';
 import SmartCommandBar from './components/SmartCommandBar';
-import FieldOpsDrawer from './components/FieldOpsDrawer';
-import AiCopilotDrawer from './components/AiCopilotDrawer';
 import BoxInspectorDrawer from './components/BoxInspectorDrawer';
 import MasterAlertBanner from './components/MasterAlertBanner';
 import MasterLoginPanel from './components/MasterLoginPanel';
@@ -22,7 +21,7 @@ import OtdrPanel from './components/OtdrPanel';
 import OpticalPanel from './components/OpticalPanel';
 import { calcMeters, parseKmlOrKmz } from './engine/kmlImporter';
 import { filterNetworkByMunicipality } from './engine/ftthNetworkUtils';
-import { createFiberCable, createNetworkBox, fetchBoxesInBounds, fetchFiberCables } from './services/ftthService';
+import { createFiberCable, createNetworkBox, emitFtthMasterSync, fetchBoxesInBounds, fetchFiberCables } from './services/ftthService';
 import {
   completeServiceOrderRemote,
   deleteFolderRemote,
@@ -37,44 +36,185 @@ import {
 
 export default function App() {
   const [user, setUser] = useState(() => {
-    try { return JSON.parse(localStorage.getItem("optiflow_session_v1")); }
+    try { localStorage.removeItem("optiflow_session_v1"); localStorage.removeItem("optiflow_master_session_v1"); return null; }
     catch { return null; }
   });
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const loadSavedNet = () => {
+    try {
+      const raw = localStorage.getItem("optiflow_persisted_state_v1");
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  };
+  const savedNet = loadSavedNet();
   const [folders, setFolders] = useState(() => {
+    if (Array.isArray(savedNet?.folders) && savedNet.folders.length) return savedNet.folders;
     const map = new Map(SEED_FOLDERS.map((x) => [x.id, x]));
     for (const x of TAUBATE_PINHAL_FOLDERS) map.set(x.id, x);
     return Array.from(map.values());
   });
   const [selectedFolderId, setSelectedFolderId] = useState(() => (
-    TAUBATE_PINHAL_FOLDERS.some((x) => x.id === 'fld-taubate-master') ? 'fld-taubate-master' : 'fld-taubate-master'
+    savedNet?.selectedFolderId || (TAUBATE_PINHAL_FOLDERS.some((x) => x.id === 'fld-taubate-master') ? 'fld-taubate-master' : 'fld-taubate-master')
   ));
-  const [mode, setMode] = useState('EXECUCAO');
-  const [layers, setLayers] = useState({ poles: true, cables: true, ceo: true, cto: true, freePortsOnly: false });
-  const [poles, setPoles] = useState(() => [...SEED_POLES, ...TAUBATE_PINHAL_POLES]);
-  const [boxes, setBoxes] = useState(() => [...SEED_BOXES, ...TAUBATE_PINHAL_BOXES]);
-  const [cables, setCables] = useState(() => [...SEED_CABLES, ...TAUBATE_PINHAL_CABLES]);
+  const [mode, setMode] = useState(() => savedNet?.mode || 'EXECUCAO');
+  const [layers, setLayers] = useState(() => (savedNet?.layers && typeof savedNet.layers === "object") ? savedNet.layers : { poles: true, cables: true, ceo: true, cto: true, freePortsOnly: false });
+  const [poles, setPoles] = useState(() => Array.isArray(savedNet?.poles) ? savedNet.poles : [...SEED_POLES, ...TAUBATE_PINHAL_POLES]);
+  const [boxes, setBoxes] = useState(() => Array.isArray(savedNet?.boxes) ? savedNet.boxes : [...SEED_BOXES, ...TAUBATE_PINHAL_BOXES]);
+  const [cables, setCables] = useState(() => Array.isArray(savedNet?.cables) ? savedNet.cables : [...SEED_CABLES, ...TAUBATE_PINHAL_CABLES]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("optiflow_persisted_state_v1", JSON.stringify({
+        layers,
+        poles,
+        boxes,
+        cables,
+        folders,
+        selectedFolderId,
+        mode,
+      }));
+    } catch {}
+  }, [layers, poles, boxes, cables, folders, selectedFolderId, mode]);
   const [toolMode, setToolMode] = useState('INSPECT');
   const [draftCoords, setDraftCoords] = useState([]);
   const [selectedItem, setSelectedItem] = useState(null);
   const [subscriberRevision, setSubscriberRevision] = useState(0);
-  const [masterAlerts, setMasterAlerts] = useState([]);
+  const [alertsByUser, setAlertsByUser] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("optiflow_master_alerts_by_user_v1") || "{}");
+      return saved && typeof saved === "object" ? saved : {};
+    } catch {
+      return {};
+    }
+  });
+  const [dismissedByUser, setDismissedByUser] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("optiflow_dismissed_alerts_by_user_v1") || "{}");
+      return saved && typeof saved === "object" ? saved : {};
+    } catch {
+      return {};
+    }
+  });
   const selectedItemIdRef = useRef(selectedItem?.id ?? null);
+  const getUserKeys = useCallback((u) => {
+    if (!u) return [];
+    const vals = [u.username, u.email, u.id, u.name, u.nome]
+      .filter(Boolean)
+      .map((v) => String(v).trim().toLowerCase().replace(/^@/, ""));
+    return Array.from(new Set(vals));
+  }, []);
+
+  const getUserKey = useCallback((u) => {
+    const keys = getUserKeys(u);
+    return keys[0] || "anonimo";
+  }, [getUserKeys]);
+
+  const currentUserKey = user ? getUserKey(user) : "";
+  const getAllMasterKeys = useCallback(() => {
+    const keys = new Set();
+    try {
+      const users = JSON.parse(localStorage.getItem("optiflow_users_v1") || "[]");
+      if (Array.isArray(users)) {
+        for (const u of users) {
+          if (String(u?.role || "").toUpperCase() === "MASTER") {
+            for (const k of getUserKeys(u)) keys.add(k);
+          }
+        }
+      }
+    } catch {}
+    try {
+      const masterSession = JSON.parse(localStorage.getItem("optiflow_master_session_v1") || "null");
+      if (masterSession && String(masterSession?.role || "").toUpperCase() === "MASTER") {
+        for (const k of getUserKeys(masterSession)) keys.add(k);
+      }
+    } catch {}
+    if (user && String(user?.role || "").toUpperCase() === "MASTER") {
+      for (const k of getUserKeys(user)) keys.add(k);
+    }
+    return Array.from(keys);
+  }, [getUserKeys, user]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("optiflow_master_alerts_by_user_v1", JSON.stringify(alertsByUser));
+    } catch {}
+  }, [alertsByUser]);
+  useEffect(() => {
+    try {
+      localStorage.setItem("optiflow_dismissed_alerts_by_user_v1", JSON.stringify(dismissedByUser));
+    } catch {}
+  }, [dismissedByUser]);
   useEffect(() => {
   }, [selectedItem?.id]);
 
 
+  const [pendingGlobalAlerts, setPendingGlobalAlerts] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("optiflow_pending_alerts_v1") || "[]");
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("optiflow_pending_alerts_v1", JSON.stringify(pendingGlobalAlerts));
+    } catch {}
+  }, [pendingGlobalAlerts]);
+
+  useEffect(() => {
+    const myKeys = getUserKeys(user);
+    if (!currentUserKey || !myKeys.length) return;
+    const dismissedSet = new Set(myKeys.flatMap((k) => (Array.isArray(dismissedByUser[k]) ? dismissedByUser[k] : [])));
+    setAlertsByUser((prev) => {
+      const mergedExisting = myKeys.flatMap((k) => (Array.isArray(prev[k]) ? prev[k] : []));
+      const dedupMap = new Map();
+      for (const item of mergedExisting) {
+        if (item?.id && !dismissedSet.has(item.id) && !dedupMap.has(item.id)) {
+          dedupMap.set(item.id, item);
+        }
+      }
+      const toAdd = (Array.isArray(pendingGlobalAlerts) ? pendingGlobalAlerts : []).filter((item) => {
+        const actorKeys = Array.isArray(item?.actorKeys)
+          ? item.actorKeys
+          : [String(item?.actorNorm || "").trim().toLowerCase().replace(/^@/, "")].filter(Boolean);
+        const isSameActor = actorKeys.some((ak) => myKeys.includes(ak));
+        return !isSameActor && item?.id && !dedupMap.has(item.id) && !dismissedSet.has(item.id);
+      });
+      const nextList = [...toAdd, ...Array.from(dedupMap.values())];
+      try {
+        localStorage.setItem("optiflow_master_alerts_by_user_v1", JSON.stringify({ ...prev, [currentUserKey]: nextList }));
+      } catch {}
+      const prevCurrent = Array.isArray(prev[currentUserKey]) ? prev[currentUserKey] : [];
+      if (!toAdd.length && nextList.length === prevCurrent.length && nextList.every((it, idx) => it.id === prevCurrent[idx]?.id)) {
+        return prev;
+      }
+      return { ...prev, [currentUserKey]: nextList };
+    });
+  }, [user, currentUserKey, getUserKeys, pendingGlobalAlerts, dismissedByUser]);
+
+  const masterAlerts = useMemo(() => {
+    if (!currentUserKey) return [];
+    const dismissedSet = new Set(Array.isArray(dismissedByUser[currentUserKey]) ? dismissedByUser[currentUserKey] : []);
+    const list = alertsByUser[currentUserKey];
+    return Array.isArray(list) ? list.filter((item) => !dismissedSet.has(item.id)) : [];
+  }, [alertsByUser, currentUserKey, dismissedByUser]);
+
   const pushMasterAlert = useCallback((entityLabel, payload) => {
     const u = user || {};
-    const fallbackActor = u.name || u.nome || u.email || u.username || u.id || 'Operador Master';
+    const fallbackActor = u.username ? `@${u.username}` : (u.name || u.nome || u.email || u.id || 'Usuário do sistema');
     const ev = payload?.eventType || 'ALTERAÇÃO';
     const actionLabel = ev === 'INSERT' ? 'ADICIONOU' : ev === 'UPDATE' ? 'ATUALIZOU' : ev === 'DELETE' ? 'EXCLUIU' : ev;
     const verb = ev === 'INSERT' ? 'adicionou' : ev === 'UPDATE' ? 'atualizou' : ev === 'DELETE' ? 'excluiu' : 'alterou';
     const record = payload?.new || payload?.old || {};
     const detail = record.name || record.nome || record.code || record.titulo || record.title || (record.id ? `#${String(record.id).slice(0, 8)}` : '');
-    const actorName = record.updated_by_name || record.actor_name || record.modified_by || fallbackActor;
+    const eventActor = payload?.actorName || payload?.actor_name || record.updated_by_name || record.actor_name || record.modified_by || record.user_name || record.username || '';
+    const actorName = eventActor ? (String(eventActor).startsWith('@') ? String(eventActor) : `@${eventActor}`) : fallbackActor;
     const timeLabel = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     const entry = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -83,8 +223,38 @@ export default function App() {
       summary: `${verb} ${entityLabel}${detail ? ` (${detail})` : ''}.`,
       timeLabel,
     };
-    setMasterAlerts((prev) => [entry, ...prev].slice(0, 3));
-  }, [user]);
+    const actorKeys = Array.from(new Set([
+      ...getUserKeys(user),
+      String(actorName || "").trim().toLowerCase().replace(/^@/, ""),
+      String(eventActor || "").trim().toLowerCase().replace(/^@/, ""),
+    ].filter(Boolean)));
+    const actorNorm = actorKeys[0] || "";
+    const enrichedEntry = { ...entry, actorNorm, actorKeys };
+    setPendingGlobalAlerts((prev) => (prev.some((p) => p.id === enrichedEntry.id) ? prev : [enrichedEntry, ...prev]));
+    const masterKeys = getAllMasterKeys();
+    setAlertsByUser((prev) => {
+      const nextMap = { ...prev };
+      const knownKeys = new Set(Object.keys(nextMap));
+      for (const mk of getUserKeys(user)) knownKeys.add(mk);
+      for (const msk of masterKeys) knownKeys.add(msk);
+      for (const k of knownKeys) {
+        if (actorKeys.includes(k)) continue;
+        const existing = Array.isArray(nextMap[k]) ? nextMap[k] : [];
+        if (existing.some((item) => item.id === entry.id)) continue;
+        nextMap[k] = [enrichedEntry, ...existing];
+      }
+      return nextMap;
+    });
+  }, [user, getUserKeys, getAllMasterKeys, currentUserKey]);
+
+  const broadcastChange = useCallback((table, eventType, record, entityLabel) => {
+    const u = user || {};
+    const currentActor = u.username ? `@${u.username}` : (u.name || u.nome || u.email || u.id || 'Usuário do sistema');
+    const enrichedRecord = { ...(record || {}), actor_name: (record && record.actor_name) || currentActor };
+    const payload = { eventType, new: enrichedRecord, old: enrichedRecord, actorName: currentActor };
+    pushMasterAlert(entityLabel, payload);
+    emitFtthMasterSync(table, payload);
+  }, [user, pushMasterAlert]);
 
   const [impactedIds, setImpactedIds] = useState([]);
   const [focusTarget, setFocusTarget] = useState(null);
@@ -109,11 +279,14 @@ export default function App() {
           try { localStorage.setItem('optiflow_orders', JSON.stringify(next)); } catch {}
           return next;
         });
+        broadcastChange('service_orders', 'INSERT', act.order, 'ordem de serviço');
         upsertServiceOrder(act.order).catch(() => {});
       } else if (act.type === "COMPLETE_ORDER" && act.orderId !== undefined) {
         setOrders((prev) => {
+          const targetOrd = orders.find((o) => o.id === act.orderId) || { id: act.orderId, title: `OS #${act.orderId}` };
           const next = prev.map((o) => (o.id === act.orderId ? { ...o, status: "CONCLUIDA" } : o));
           try { localStorage.setItem('optiflow_orders', JSON.stringify(next)); } catch {}
+          broadcastChange('service_orders', 'UPDATE', { ...targetOrd, status: "CONCLUIDA" }, 'ordem de serviço');
           return next;
         });
         completeServiceOrderRemote(act.orderId).catch(() => {});
@@ -285,6 +458,7 @@ export default function App() {
   };
 
   const [submittingAuth, setSubmittingAuth] = useState(false);
+  const [fieldNote, setFieldNote] = useState(() => { try { return localStorage.getItem('optiflow_field_notes_v1') || ''; } catch { return ''; } });
 
   useEffect(() => {
     let active = true;
@@ -329,8 +503,8 @@ export default function App() {
   })();
 
   const roleUpper = String(user?.role || '').toUpperCase();
-  const canEdit = roleUpper === 'MASTER' || roleUpper === 'CHEFE';
-  const effectiveMode = roleUpper === 'FUNCIONARIO' ? 'EXECUCAO' : mode;
+  const canEdit = roleUpper === 'MASTER';
+  const effectiveMode = mode;
 
   const handleMapClick = async (latlng) => {
     if (!canEdit || !latlng) return;
@@ -348,6 +522,7 @@ export default function App() {
         status: mode,
       };
       setPoles((p) => [...p, newPole]);
+      broadcastChange('network_poles', 'INSERT', newPole, 'poste');
       upsertNetworkPole(newPole).catch(() => {});
     } else if (toolMode === 'ADD_CTO' || toolMode === 'ADD_CEO') {
       const type = toolMode === 'ADD_CTO' ? 'CTO' : 'CEO';
@@ -364,6 +539,7 @@ export default function App() {
         freePorts: type === 'CTO' ? 16 : 0,
       };
       setBoxes((b) => [...b, draftBox]);
+      broadcastChange('network_boxes', 'INSERT', draftBox, type);
       try {
         const savedBox = await createNetworkBox(draftBox);
         if (savedBox?.id) {
@@ -375,6 +551,22 @@ export default function App() {
     } else if (toolMode === 'DRAW_CABLE') {
       setDraftCoords((d) => [...d, [lat, lng]]);
     }
+  };
+
+
+  const deleteSelectedItem = () => {
+    if (!selectedItem || !canEdit) return;
+    if (selectedItem._kind === "pole") {
+      setPoles((prev) => prev.filter((p) => p.id !== selectedItem.id));
+      broadcastChange("network_poles", "DELETE", selectedItem, "poste");
+    } else if (selectedItem._kind === "cable") {
+      setCables((prev) => prev.filter((c) => c.id !== selectedItem.id));
+      broadcastChange("fiber_cables", "DELETE", selectedItem, "cabo");
+    } else {
+      setBoxes((prev) => prev.filter((b) => b.id !== selectedItem.id));
+      broadcastChange("network_boxes", "DELETE", selectedItem, selectedItem.type || selectedItem.box_type || "caixa");
+    }
+    setSelectedItem(null);
   };
 
   const saveDraftCable = async () => {
@@ -391,6 +583,7 @@ export default function App() {
     setCables((c) => [...c, draftCable]);
     setDraftCoords([]);
     setToolMode('INSPECT');
+    broadcastChange('fiber_cables', 'INSERT', draftCable, 'cabo óptico');
     try {
       const savedCable = await createFiberCable(draftCable);
       if (savedCable?.id) {
@@ -408,11 +601,15 @@ export default function App() {
       const { importedPoles, importedCables } = await parseKmlOrKmz(file, targetFolder.id, mode);
       if (importedPoles.length) {
         setPoles((p) => [...p, ...importedPoles]);
+        broadcastChange('network_poles', 'INSERT', { name: `${importedPoles.length} poste(s) (${file.name})` }, 'postes KML');
         for (const pole of importedPoles) {
           upsertNetworkPole(pole).catch(() => {});
         }
       }
-      if (importedCables.length) setCables((c) => [...c, ...importedCables]);
+      if (importedCables.length) {
+        setCables((c) => [...c, ...importedCables]);
+        broadcastChange('fiber_cables', 'INSERT', { name: `${importedCables.length} cabo(s) (${file.name})` }, 'cabos KML');
+      }
       setSelectedItem({ kml: file.name, postes: importedPoles.length, cabos: importedCables.length });
     } catch (err) { setError(err.message); }
   };
@@ -459,6 +656,8 @@ export default function App() {
     if (toRemove.has(selectedFolderId)) {
       setSelectedFolderId(nextFolders[0].id);
     }
+    const removedMain = folders.find((f) => String(f.id) === String(folderId));
+    broadcastChange('ftth_folders', 'DELETE', { id: folderId, name: removedMain?.name || folderId }, 'pasta');
     for (const remId of toRemove) {
       deleteFolderRemote(remId).catch(() => {});
     }
@@ -468,12 +667,33 @@ export default function App() {
     <>
       <MasterAlertBanner
         alerts={masterAlerts}
-        onDismiss={(id) => setMasterAlerts((prev) => prev.filter((item) => item.id !== id))}
-        onClearAll={() => setMasterAlerts([])}
+        onDismiss={(id) => {
+          if (!currentUserKey) return;
+          setDismissedByUser((prev) => {
+            const prevIds = Array.isArray(prev[currentUserKey]) ? prev[currentUserKey] : [];
+            if (prevIds.includes(id)) return prev;
+            return { ...prev, [currentUserKey]: [...prevIds, id] };
+          });
+          setAlertsByUser((prev) => {
+            const list = Array.isArray(prev[currentUserKey]) ? prev[currentUserKey] : [];
+            return { ...prev, [currentUserKey]: list.filter((item) => item.id !== id) };
+          });
+        }}
+        onClearAll={() => {
+          if (!currentUserKey) return;
+          setDismissedByUser((prev) => {
+            const prevIds = new Set(Array.isArray(prev[currentUserKey]) ? prev[currentUserKey] : []);
+            for (const item of masterAlerts) {
+              if (item?.id) prevIds.add(item.id);
+            }
+            return { ...prev, [currentUserKey]: Array.from(prevIds) };
+          });
+          setAlertsByUser((prev) => ({ ...prev, [currentUserKey]: [] }));
+        }}
       />
       <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
       <header style={{ height: 48, background: '#0f172a', borderBottom: '1px solid #1e293b', padding: '0 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div><b style={{ color: '#38bdf8' }}>OPTIFLOW FTTH</b> <span style={{ fontSize: 12, color: '#94a3b8' }}>• {user.role} • Engenharia FTTH</span></div>
+        <div><b style={{ color: '#38bdf8' }}>OPTIFLOW FTTH</b> <span style={{ fontSize: 12, color: '#94a3b8' }}>• @{user.username || user.name || 'usuario'} • {user.role} • Engenharia FTTH</span></div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           {canEdit && <label style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #334155', background: '#020617', fontSize: 12, cursor: 'pointer' }}>KML/KMZ<input type='file' accept='.kml,.kmz' onChange={onKmlChange} style={{ display: 'none' }} /></label>}
           <button onClick={() => setMode((m) => (m === 'EXECUCAO' ? 'PROJETO' : 'EXECUCAO'))} style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #334155', background: '#1e293b', color: '#38bdf8', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Modo: {effectiveMode}</button>
@@ -503,6 +723,7 @@ export default function App() {
             try { localStorage.setItem('optiflow_orders', JSON.stringify(next)); } catch {}
             return next;
           });
+          broadcastChange('service_orders', 'INSERT', quickOrder, 'ordem de serviço');
           upsertServiceOrder(quickOrder).catch(() => {});
         }}
       />
@@ -524,46 +745,10 @@ export default function App() {
           <FolderLayerSidebar folders={folders} selectedFolderId={selectedFolderId} onSelectFolder={setSelectedFolderId} onAddFolder={(name, parentId) => {
             const newFolder = { id: 'fld-' + Date.now(), name, parentId: parentId || null };
             setFolders((p) => [...p, newFolder]);
+            broadcastChange('ftth_folders', 'INSERT', newFolder, parentId ? 'subpasta' : 'pasta');
             upsertFolder(newFolder).catch(() => {});
-          }} layers={layers} onToggleLayer={(k) => setLayers((p) => ({ ...p, [k]: !p[k] }))} onDeleteFolder={deleteFolder} canEdit={canEdit} />
-          <AiCopilotDrawer
-            role={user.role}
-            boxes={vBoxes.length ? vBoxes : boxes}
-            cables={vCables.length ? vCables : cables}
-            orders={orders}
-            onExecuteActions={handleCopilotActions}
-          />
-          <FieldOpsDrawer
-            role={user.role}
-            orders={orders}
-            boxes={vBoxes.length ? vBoxes : boxes}
-            onCreateOrder={(newOrder) => {
-              const normalized = { ...newOrder, id: String(newOrder?.id ?? Date.now()) };
-              setOrders((prev) => {
-                const next = [normalized, ...prev];
-                try { localStorage.setItem('optiflow_orders', JSON.stringify(next)); } catch {}
-                return next;
-              });
-              upsertServiceOrder(normalized).catch(() => {});
-            }}
-            onCompleteOrder={(id) => {
-              setOrders((prev) => {
-                const next = prev.map((o) => (String(o.id) === String(id) ? { ...o, status: 'CONCLUIDA' } : o));
-                try { localStorage.setItem('optiflow_orders', JSON.stringify(next)); } catch {}
-                return next;
-              });
-              completeServiceOrderRemote(id).catch(() => {});
-            }}
-            onFocusBox={(target) => {
-              if (!target) return;
-              setFocusTarget({
-                ...target,
-                lat: Number(target.lat ?? -6.067),
-                lng: Number(target.lng ?? -49.902),
-                _ts: Date.now(),
-              });
-            }}
-          />
+          }} layers={layers} onToggleLayer={(k) => { setLayers((p) => { const next = { ...p, [k]: !p[k] }; broadcastChange("system_layers", "UPDATE", { name: `Camada ${k}: ${next[k] ? "ATIVA" : "OCULTA"}` }, "camada do mapa"); return next; }); }} onDeleteFolder={deleteFolder} canEdit={canEdit} />
+          <FieldNotesBlock user={user} onNoteChange={(evType, note) => broadcastChange("field_notes", evType, { ...note, name: note.message }, "anotação")} />
         </div>
         <main className="optiflow-main">
           {canEdit && (
@@ -571,13 +756,33 @@ export default function App() {
               {[['INSPECT', 'Ver'], ['ADD_POLE', '+ Poste'], ['ADD_CEO', '+ CEO'], ['ADD_CTO', '+ CTO'], ['DRAW_CABLE', '+ Cabo']].map(([m, lbl]) => (
                 <button key={m} onClick={() => { setToolMode(m); if (m !== 'DRAW_CABLE') setDraftCoords([]); }} style={{ padding: '5px 8px', borderRadius: 6, border: 'none', background: toolMode === m ? '#0284c7' : '#1e293b', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>{lbl}</button>
               ))}
-              {toolMode === 'DRAW_CABLE' && draftCoords.length >= 2 && <button onClick={saveDraftCable} style={{ padding: '5px 8px', borderRadius: 6, border: 'none', background: '#16a34a', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>Salvar Cabo ({draftCoords.length})</button>}
+              {toolMode === 'DRAW_CABLE' && draftCoords.length >= 1 && (
+    <>
+      <button type="button" onClick={() => setDraftCoords((d) => d.slice(0, -1))} style={{ padding: '5px 8px', borderRadius: 6, border: 'none', background: '#d97706', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>Desfazer ponto</button>
+      <button type="button" onClick={() => setDraftCoords([])} style={{ padding: '5px 8px', borderRadius: 6, border: 'none', background: '#dc2626', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>Cancelar</button>
+    </>
+  )}
+  {toolMode === 'DRAW_CABLE' && draftCoords.length >= 2 && <button type="button" onClick={saveDraftCable} style={{ padding: '5px 8px', borderRadius: 6, border: 'none', background: '#16a34a', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>Salvar Cabo ({draftCoords.length})</button>}
             </div>
           )}
-          <NetworkMap poles={layers.poles ? vPoles : []} boxes={vBoxes} cables={layers.cables ? vCables : []} toolMode={toolMode} draftCoords={draftCoords} impactedIds={impactedIds} focusTarget={focusTarget} onMapClick={handleMapClick} onSelectBox={setSelectedItem} syncViewportBoxes={false} onViewportBoxesChange={syncViewportBoxes} />
+          <NetworkMap poles={layers.poles ? vPoles : []} boxes={vBoxes} cables={layers.cables ? vCables : []} toolMode={toolMode} draftCoords={draftCoords} impactedIds={impactedIds} focusTarget={focusTarget} onMapClick={handleMapClick} onSelectBox={(b) => setSelectedItem({ ...b, _kind: "box" })} onSelectPole={(p) => setSelectedItem({ ...p, _kind: "pole" })} onSelectCable={(c) => setSelectedItem({ ...c, _kind: "cable" })} syncViewportBoxes={false} onViewportBoxesChange={syncViewportBoxes} />
         </main>
         {selectedItem && (
           <aside className="optiflow-inspector">
+            {canEdit && (
+              <div style={{ padding: "8px 12px", borderBottom: "1px solid #1e293b", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, background: "#111827" }}>
+                <span style={{ fontSize: 11, color: "#cbd5e1", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {selectedItem.code || selectedItem.name || selectedItem.id}
+                </span>
+                <button
+                  type="button"
+                  onClick={deleteSelectedItem}
+                  style={{ background: "#dc2626", color: "#fff", border: "none", borderRadius: 6, padding: "5px 10px", fontSize: 11, fontWeight: 700, cursor: "pointer", flexShrink: 0 }}
+                >
+                  Excluir item
+                </button>
+              </div>
+            )}
             <BoxInspectorDrawer
               box={selectedItem}
               role={user.role}
@@ -586,6 +791,7 @@ export default function App() {
               onUpdateBox={(updated) => {
                 setSelectedItem(updated);
                 setBoxes((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+                broadcastChange('network_boxes', 'UPDATE', updated, updated.type || updated.box_type || 'caixa');
               }}
             />
 

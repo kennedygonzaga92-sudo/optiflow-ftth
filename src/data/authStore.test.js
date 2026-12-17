@@ -1,7 +1,8 @@
 import test from 'node:test';
-import { signInWithMasterPassword } from '../services/authService.js';
 import assert from 'node:assert/strict';
+import { signInWithMasterPassword } from '../services/authService.js';
 import {
+  getRecoveryQuestions,
   registerMasterAccount,
   requestPasswordRecovery,
   resetMasterPassword,
@@ -18,100 +19,86 @@ globalThis.localStorage = {
   },
 };
 
-test('registerMasterAccount exige canal de recuperação, cria usuario e bloqueia duplicado', async () => {
+test("registerMasterAccount exige resposta da pergunta escolhida, cria usuario e atualiza conta existente", async () => {
   memoryStorage.clear();
+  const questions = getRecoveryQuestions();
+  assert.equal(questions.length, 5);
 
-  const missingChannel = await registerMasterAccount({
-    name: 'Operador Sem Canal',
-    username: 'semcanal',
-    password: '123',
-    role: 'MASTER',
+  const missingAnswer = await registerMasterAccount({
+    name: "Técnico Sem Resposta",
+    username: "tecsemresp",
+    password: "123",
+    role: "SECUNDARIO",
+    recoveryQuestionIndex: 0,
+    recoveryAnswer: "",
   });
-  assert.equal(missingChannel.user, null);
-  assert.ok(missingChannel.error);
+  assert.equal(missingAnswer.user, null);
+  assert.ok(missingAnswer.error);
 
   const first = await registerMasterAccount({
-    name: 'Operador Teste',
-    username: 'opteste',
-    email: 'opteste@empresa.com',
-    whatsapp: '35999998888',
-    password: '123',
-    role: 'MASTER',
+    name: "Técnico Teste",
+    username: "tecteste",
+    password: "123",
+    role: "SECUNDARIO",
+    recoveryQuestionIndex: 1,
+    recoveryAnswer: "Professora Márcia",
   });
   assert.equal(first.error, null);
-  assert.equal(first.user.username, 'opteste');
-  assert.equal(first.user.email, 'opteste@empresa.com');
-  assert.equal(first.user.whatsapp, '35999998888');
+  assert.equal(first.user.username, "tecteste");
+  assert.equal(first.user.role, "SECUNDARIO");
+  assert.equal(first.user.recoveryQuestion, questions[1]);
 
-  const duplicate = await registerMasterAccount({
-    name: 'Operador Teste 2',
-    username: 'opteste',
-    email: 'opteste@empresa.com',
-    password: '456',
-    role: 'MASTER',
+  const updated = await registerMasterAccount({
+    name: "Técnico Atualizado",
+    username: "tecteste",
+    password: "456",
+    role: "MASTER",
+    recoveryQuestionIndex: 3,
+    recoveryAnswer: "Negão",
   });
-  assert.equal(duplicate.user, null);
-  assert.ok(duplicate.error);
+  assert.equal(updated.error, null);
+  assert.equal(updated.user.id, first.user.id);
+  assert.equal(updated.user.role, "MASTER");
+  assert.equal(updated.user.route, "/master");
+  assert.equal(updated.user.recoveryQuestion, questions[3]);
+
+  const loginUpdated = await signInWithMasterPassword("tecteste", "456");
+  assert.equal(loginUpdated.error, null);
+  assert.equal(loginUpdated.user.role, "MASTER");
 });
 
-test('requestPasswordRecovery e resetMasterPassword exigem canal valido por email e whatsapp', async () => {
+test('requestPasswordRecovery e resetMasterPassword recuperam usando apenas a pergunta escolhida e a resposta', async () => {
   memoryStorage.clear();
+  const questions = getRecoveryQuestions();
+
   await registerMasterAccount({
-    name: 'Operador Rec',
-    username: 'oprec',
-    email: 'oprec@empresa.com',
-    whatsapp: '35988887777',
+    name: 'Operador Campo',
+    username: 'opcampo',
     password: '123',
-    role: 'CHEFE',
+    role: 'SECUNDARIO',
+    recoveryQuestionIndex: 0,
+    recoveryAnswer: 'Thor',
   });
 
-  const invalidEmailReq = await requestPasswordRecovery({
-    identifier: 'oprec',
-    channel: 'email',
-    email: '',
+  const req = await requestPasswordRecovery({ identifier: 'opcampo' });
+  assert.equal(req.ok, true);
+  assert.equal(req.question, questions[0]);
+
+  const wrongReset = await resetMasterPassword({
+    identifier: 'opcampo',
+    answer: 'Rex',
+    newPassword: 'nova_senha_errada',
   });
-  assert.equal(invalidEmailReq.ok, false);
+  assert.equal(wrongReset.ok, false);
 
-  const emailReq = await requestPasswordRecovery({
-    identifier: 'oprec',
-    channel: 'email',
-    email: 'oprec@empresa.com',
+  const okReset = await resetMasterPassword({
+    identifier: 'opcampo',
+    answer: '  thor  ',
+    newPassword: 'nova_senha_123',
   });
-  assert.equal(emailReq.ok, true);
-  assert.ok(emailReq.code);
+  assert.equal(okReset.ok, true);
 
-  const emailReset = await resetMasterPassword({
-    identifier: 'oprec',
-    channel: 'email',
-    email: 'oprec@empresa.com',
-    code: emailReq.code,
-    newPassword: 'nova_senha_email',
-  });
-  assert.equal(emailReset.ok, true);
-
-  const loginAfterEmail = await signInWithMasterPassword('oprec', 'nova_senha_email');
-  assert.equal(loginAfterEmail.error, null);
-  assert.equal(loginAfterEmail.user.username, 'oprec');
-
-  const waReq = await requestPasswordRecovery({
-    identifier: 'oprec',
-    channel: 'whatsapp',
-    phone: '35988887777',
-  });
-  assert.equal(waReq.ok, true);
-  assert.ok(waReq.code);
-  assert.ok(waReq.whatsappUrl.includes('35988887777'));
-
-  const waReset = await resetMasterPassword({
-    identifier: 'oprec',
-    channel: 'whatsapp',
-    phone: '35988887777',
-    code: waReq.code,
-    newPassword: 'nova_senha_wa',
-  });
-  assert.equal(waReset.ok, true);
-
-  const loginAfterWa = await signInWithMasterPassword('oprec', 'nova_senha_wa');
-  assert.equal(loginAfterWa.error, null);
-  assert.equal(loginAfterWa.user.username, 'oprec');
+  const loginAfterReset = await signInWithMasterPassword('opcampo', 'nova_senha_123');
+  assert.equal(loginAfterReset.error, null);
+  assert.equal(loginAfterReset.user.username, 'opcampo');
 });

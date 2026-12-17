@@ -71,12 +71,24 @@ export default function OtdrPanel({ cables = [], boxes = [], onHighlightBoxes })
     });
 
     const finalImpacted = impacted.length ? impacted : boxes.filter((b) => b.type === 'CTO');
+    let pathMeters = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      pathMeters += haversineMeters(pts[i].lat, pts[i].lng, pts[i + 1].lat, pts[i + 1].lng);
+    }
+    const rawMeters = Number(cable.meters) || 0;
+    const totalMeters = rawMeters > 0 ? Math.max(rawMeters, Math.round(pathMeters)) : Math.round(pathMeters);
+    const maxLossDb = Number(activeLossDb) || 0;
+    const rawPartialLoss = Number(estimateCableLossDb(distMeters || 0, activeFibers || 24)) || 0;
+    const partialLossDb = maxLossDb > 0 ? Math.min(rawPartialLoss, maxLossDb) : rawPartialLoss;
     const ids = finalImpacted.map((b) => b.id);
     onHighlightBoxes?.(ids);
     setResult({
       count: ids.length,
       faultPoint,
       cableName: cable.code || cable.name || cable.id,
+      totalMeters,
+      exceedsLength: totalMeters > 0 && distMeters > totalMeters,
+      partialLossDb,
       codes: finalImpacted.map((b) => b.code || b.id),
     });
   };
@@ -140,8 +152,15 @@ export default function OtdrPanel({ cables = [], boxes = [], onHighlightBoxes })
       {result && (
         <div style={{ marginTop: 8, padding: 8, borderRadius: 6, background: '#450a0a', border: '1px solid #ef4444', color: '#fecaca', fontSize: 11 }}>
           <div>
-            <strong>Rompimento em {distance}m</strong> ({result.cableName})
+            <strong>Evento em {distance}m</strong> ({result.cableName}) · Perda até o ponto: <strong>{result.partialLossDb} dB</strong>
           </div>
+          {result.totalMeters > 0 && (
+            <div style={{ marginTop: 2, color: result.exceedsLength ? '#fde047' : '#fecaca' }}>
+              {result.exceedsLength
+                ? `Atenção: ${distance}m passa do tamanho estimado do cabo (${result.totalMeters}m).`
+                : `Comprimento estimado do cabo: ${result.totalMeters}m`}
+            </div>
+          )}
           <div style={{ marginTop: 2 }}>
             Caixas impactadas ({result.count}): <strong>{result.codes?.join(', ') || 'Nenhuma'}</strong>
           </div>

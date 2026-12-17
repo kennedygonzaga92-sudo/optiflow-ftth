@@ -41,17 +41,25 @@ export function createFtthRealtimeController({
     return () => {};
   }
 
+  const notify = (label, payload) => {
+    if (typeof pushMasterAlert === 'function' && payload) {
+      pushMasterAlert(label, payload);
+    }
+  };
+
   return subscribeFtthRealtime({
     onBoxChange: (payload) => {
       const eventType = payload?.eventType;
       if (eventType === 'DELETE') {
         const oldId = payload?.old?.id;
         if (!oldId) return;
+        notify('caixa (CTO/CEO)', payload);
         setBoxes((prev) => prev.filter((item) => String(item.id) !== String(oldId)));
         return;
       }
       const row = payload?.new;
       if (!row?.id) return;
+      notify(row.type || row.box_type || 'caixa', payload);
       const mapped = mapBoxRow(row, fallbackFolderId);
       setBoxes((prev) => {
         const idx = prev.findIndex((item) => String(item.id) === String(mapped.id));
@@ -66,11 +74,13 @@ export function createFtthRealtimeController({
       if (eventType === 'DELETE') {
         const oldId = payload?.old?.id;
         if (!oldId) return;
+        notify('cabo óptico', payload);
         setCables((prev) => prev.filter((item) => String(item.id) !== String(oldId)));
         return;
       }
       const row = payload?.new;
       if (!row?.id) return;
+      notify('cabo óptico', payload);
       const mapped = mapCableRow(row, fallbackFolderId);
       if (!Array.isArray(mapped.coords) || mapped.coords.length < 2) return;
       setCables((prev) => {
@@ -86,11 +96,13 @@ export function createFtthRealtimeController({
       if (eventType === 'DELETE') {
         const oldId = payload?.old?.id;
         if (!oldId) return;
+        notify('poste', payload);
         setPoles((prev) => prev.filter((item) => String(item.id) !== String(oldId)));
         return;
       }
       const row = payload?.new;
       if (!row?.id) return;
+      notify('poste', payload);
       const lat = Number(row.lat);
       const lng = Number(row.lng);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
@@ -112,7 +124,7 @@ export function createFtthRealtimeController({
     },
     onSubscriberChange: (payload) => {
       if (!payload) return;
-      pushMasterAlert('assinante', payload);
+      notify('assinante', payload);
       const changedBoxId = payload?.new?.cto_box_id ?? payload?.new?.box_id ?? payload?.old?.cto_box_id ?? payload?.old?.box_id ?? null;
       const activeBoxId = selectedItemIdRef?.current ?? null;
       if (!changedBoxId || !activeBoxId || String(changedBoxId) === String(activeBoxId)) {
@@ -124,6 +136,7 @@ export function createFtthRealtimeController({
       if (eventType === 'DELETE') {
         const oldId = payload?.old?.id;
         if (!oldId) return;
+        notify('pasta', payload);
         setFolders((prev) => {
           const toRemove = new Set([String(oldId)]);
           let added = true;
@@ -143,6 +156,7 @@ export function createFtthRealtimeController({
       }
       const row = payload?.new;
       if (!row?.id || !row?.name) return;
+      notify('pasta', payload);
       const mapped = {
         id: String(row.id),
         name: row.name,
@@ -162,6 +176,7 @@ export function createFtthRealtimeController({
       if (eventType === 'DELETE') {
         const oldId = payload?.old?.id;
         if (oldId === undefined || oldId === null) return;
+        notify('ordem de serviço', payload);
         setOrders((prev) => {
           const next = prev.filter((item) => String(item.id) !== String(oldId));
           try { localStorage.setItem('optiflow_orders', JSON.stringify(next)); } catch {}
@@ -171,6 +186,7 @@ export function createFtthRealtimeController({
       }
       const row = payload?.new;
       if (!row?.id) return;
+      notify('ordem de serviço', payload);
       const mapped = {
         id: String(row.id),
         title: row.title || 'Ordem de Serviço',

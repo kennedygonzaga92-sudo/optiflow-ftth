@@ -215,6 +215,26 @@ export function subscribeFtthRealtime({
   const channelName = `optiflow-master-sync-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
   const channel = supabase.channel(channelName);
+  const bc = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("optiflow-master-broadcast") : null;
+  const onStorage = (ev) => {
+    if (ev.key !== "optiflow_master_sync_event" || !ev.newValue) return;
+    try {
+      const msg = JSON.parse(ev.newValue);
+      if (!msg || !msg.table || !msg.payload) return;
+      if (msg.table === "network_boxes" && typeof onBoxChange === "function") onBoxChange(msg.payload);
+      else if (msg.table === "fiber_cables" && typeof onCableChange === "function") onCableChange(msg.payload);
+      else if (msg.table === "network_poles" && typeof onPoleChange === "function") onPoleChange(msg.payload);
+      else if (msg.table === "subscribers" && typeof onSubscriberChange === "function") onSubscriberChange(msg.payload);
+      else if (msg.table === "ftth_folders" && typeof onFolderChange === "function") onFolderChange(msg.payload);
+      else if (msg.table === "service_orders" && typeof onOrderChange === "function") onOrderChange(msg.payload);
+    } catch {}
+  };
+  if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
+  if (bc) {
+    bc.onmessage = (ev) => {
+      onStorage({ key: "optiflow_master_sync_event", newValue: JSON.stringify(ev.data || {}) });
+    };
+  }
 
   if (typeof onBoxChange === 'function') {
     channel.on(
@@ -271,6 +291,8 @@ export function subscribeFtthRealtime({
   });
 
   return () => {
+    if (typeof window !== "undefined") window.removeEventListener("storage", onStorage);
+    if (bc) bc.close();
     supabase.removeChannel(channel);
   };
 }
@@ -497,4 +519,18 @@ export async function upsertSubscriber(subscriber) {
 
   if (error) throw error;
   return data;
+}
+
+export function emitFtthMasterSync(table, payload) {
+  const data = { table, payload, ts: Date.now() };
+  try {
+    localStorage.setItem("optiflow_master_sync_event", JSON.stringify(data));
+  } catch {}
+  try {
+    if (typeof BroadcastChannel !== "undefined") {
+      const bc = new BroadcastChannel("optiflow-master-broadcast");
+      bc.postMessage(data);
+      bc.close();
+    }
+  } catch {}
 }

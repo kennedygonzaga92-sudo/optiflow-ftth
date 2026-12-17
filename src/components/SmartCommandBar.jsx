@@ -23,7 +23,7 @@ export default function SmartCommandBar({
   const [searchResults, setSearchResults] = useState([]);
   const [searchInfo, setSearchInfo] = useState('');
 
-  const roleUpper = String(role || 'FUNCIONARIO').toUpperCase();
+  const roleUpper = String(role || 'SECUNDARIO').toUpperCase();
 
   const summary = summarizeNetwork({ poles, boxes, cables });
   const sliceSummary = {
@@ -276,7 +276,7 @@ export default function SmartCommandBar({
           Exportar KML
         </button>
 
-        {(roleUpper === 'CHEFE' || roleUpper === 'MASTER') && (
+        {(roleUpper === 'MASTER') && (
           <button
             type="button"
             onClick={onQuickOrder}

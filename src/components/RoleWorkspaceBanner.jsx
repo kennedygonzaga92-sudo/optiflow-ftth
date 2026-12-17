@@ -6,21 +6,16 @@ const ROLE_META = {
     desc: 'Acesso completo a projetos, execucao, mapa, KML/KMZ, optica e OTDR.',
     accent: '#38bdf8',
   },
-  CHEFE: {
-    title: 'Workspace Chefe • Coordenacao Operacional',
-    desc: 'Gerencia equipes, pastas, camadas, calculo dBm e simulacao de rompimentos.',
-    accent: '#a855f7',
-  },
-  FUNCIONARIO: {
-    title: 'Workspace Funcionario • Campo e Execucao',
+  SECUNDARIO: {
+    title: 'Workspace Usuário secundário • Somente leitura (visão completa)',
     desc: 'Consulta de rotas, caixas CTO/CEO, leitura de sinal dBm e apoio de campo.',
     accent: '#22c55e',
   },
 };
 
 export default function RoleWorkspaceBanner({ role, mode }) {
-  const key = String(role || 'FUNCIONARIO').toUpperCase();
-  const info = ROLE_META[key] || ROLE_META.FUNCIONARIO;
+  const key = String(role || 'SECUNDARIO').toUpperCase();
+  const info = ROLE_META[key] || ROLE_META.SECUNDARIO;
 
   return (
     <div style={{ background: '#0f172a', borderBottom: '1px solid #1e293b', padding: '6px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>

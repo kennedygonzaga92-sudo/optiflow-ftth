@@ -1,9 +1,9 @@
 import React from 'react';
 
-export default function FuncionarioWorkspace({ user }) {
+export default function SecundarioWorkspace({ user }) {
   return (
     <div style={{ padding: 24, maxWidth: 960, margin: '0 auto' }}>
-      <p style={{ color: '#34d399', fontSize: 12, fontWeight: 700 }}>PAGINA EXCLUSIVA • FUNCIONARIO</p>
+      <p style={{ color: '#34d399', fontSize: 12, fontWeight: 700 }}>PAGINA EXCLUSIVA • USUARIO SECUNDARIO (SOMENTE LEITURA)</p>
       <h1 style={{ fontSize: 24, marginTop: 4 }}>Painel Pratico de Campo</h1>
       <p style={{ color: '#94a3b8', fontSize: 13, marginTop: 4 }}>
         Usuario: <b>{user.name}</b> ({user.username})

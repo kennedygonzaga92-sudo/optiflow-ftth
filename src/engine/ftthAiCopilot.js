@@ -124,7 +124,7 @@ export function runAiCommand({
 }) {
   const raw = String(prompt || '').trim();
   const norm = normalizeText(raw);
-  const isMaster = ['CHEFE', 'MASTER', 'ADMIN', 'COORDENADOR'].includes(
+  const isMaster = ['MASTER', 'ADMIN', 'COORDENADOR'].includes(
     normalizeText(role).toUpperCase()
   );
 
@@ -191,7 +191,7 @@ export function runAiCommand({
     norm.includes('diagnostico') ||
     norm.includes('panorama')
   ) {
-    const perfilLabel = isMaster ? 'Chefe / Master' : 'Funcionario / Campo';
+    const perfilLabel = isMaster ? 'Master' : 'Usuário secundário (Somente leitura)';
     return {
       reply:
         `Perfil ${perfilLabel}: ${summary.totalBoxes} caixa(s) (${summary.ctoCount} CTO, ${summary.ceoCount} CEO), ` +

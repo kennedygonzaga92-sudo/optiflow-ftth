@@ -15,7 +15,7 @@ export default function AiCopilotDrawer({
 
   const isMaster = useMemo(() => {
     const r = String(role || '').toUpperCase();
-    return ['CHEFE', 'MASTER', 'ADMIN', 'COORDENADOR'].includes(r);
+    return ['MASTER', 'ADMIN', 'COORDENADOR'].includes(r);
   }, [role]);
 
   const summary = useMemo(

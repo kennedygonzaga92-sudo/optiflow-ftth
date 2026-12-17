@@ -79,8 +79,8 @@ export default function BoxInspectorDrawer({ box, role, onClose, onUpdateBox, su
   if (!box || typeof box !== 'object') return null;
 
   {
-    const roleUpper = String(role || 'FUNCIONARIO').toUpperCase();
-    const canEdit = roleUpper === 'MASTER' || roleUpper === 'CHEFE';
+    const roleUpper = String(role || 'SECUNDARIO').toUpperCase();
+    const canEdit = roleUpper === 'MASTER';
 
     const fiberNum = Math.min(12, Math.max(1, Number(box.fiberNumber) || 1));
     const abnt = ABNT_COLORS[fiberNum - 1] || ABNT_COLORS[0];

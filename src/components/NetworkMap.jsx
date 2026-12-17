@@ -15,10 +15,14 @@ export default function NetworkMap({
   onViewportBoxesChange,
   onMapClick,
   onSelectBox,
+  onSelectPole,
+  onSelectCable,
 }) {
   const mapRef = useRef(null);
   const mapInstance = useRef(null);
   const layerGroup = useRef(null);
+  const onMapClickRef = useRef(onMapClick);
+  onMapClickRef.current = onMapClick;
   const debounceTimer = useRef(null);
   const [remoteBoxes, setRemoteBoxes] = useState([]);
 
@@ -51,7 +55,7 @@ export default function NetworkMap({
       attribution: '&copy; OpenStreetMap contributors',
     }).addTo(map);
     const group = L.layerGroup().addTo(map);
-    map.on('click', (e) => onMapClick?.(e.latlng));
+    map.on('click', (e) => onMapClickRef.current?.(e.latlng));
     mapInstance.current = map;
     layerGroup.current = group;
 
@@ -76,7 +80,7 @@ export default function NetworkMap({
       mapInstance.current = null;
       layerGroup.current = null;
     };
-  }, [onMapClick]);
+  }, []);
 
   useEffect(() => {
     const map = mapInstance.current;
@@ -113,10 +117,14 @@ export default function NetworkMap({
     group.clearLayers();
 
     poles.forEach((p) => {
-      if (typeof p.lat !== 'number') return;
-      L.circleMarker([p.lat, p.lng], {
+      if (typeof p.lat !== 'number' || typeof p.lng !== 'number') return;
+      const pm = L.circleMarker([p.lat, p.lng], {
         radius: 5, color: '#38bdf8', weight: 1.5, fillColor: '#0284c7', fillOpacity: 0.9,
       }).bindTooltip(p.code || 'Poste').addTo(group);
+      pm.on('click', (ev) => {
+        L.DomEvent.stopPropagation(ev);
+        onSelectPole?.(p);
+      });
     });
 
     const activeBoxes = syncViewportBoxes ? remoteBoxes : boxes;
@@ -141,7 +149,11 @@ export default function NetworkMap({
     cables.forEach((c) => {
       const pts = c.coords || c.points || [];
       if (pts.length >= 2) {
-        L.polyline(pts, { color: c.color || '#f59e0b', weight: 3 }).addTo(group);
+        const line = L.polyline(pts, { color: c.color || '#f59e0b', weight: 4 }).bindTooltip(c.code || c.name || 'Cabo').addTo(group);
+        line.on('click', (ev) => {
+          L.DomEvent.stopPropagation(ev);
+          onSelectCable?.(c);
+        });
       }
     });
 
