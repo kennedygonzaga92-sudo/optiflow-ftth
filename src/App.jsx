@@ -1,12 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getActiveMasterSession, signOutMasterAccount, subscribeMasterAuthChanges } from './data/authStore';
 import { SEED_BOXES, SEED_CABLES, SEED_FOLDERS, SEED_POLES } from './data/seedNetwork';
-import {
-  TAUBATE_PINHAL_BOXES,
-  TAUBATE_PINHAL_CABLES,
-  TAUBATE_PINHAL_FOLDERS,
-  TAUBATE_PINHAL_POLES,
-} from './data/taubatePinhalNetwork';
 import FolderLayerSidebar from './components/FolderLayerSidebar';
 import FieldNotesBlock from './components/FieldNotesBlock';
 import RoleWorkspaceBanner from './components/RoleWorkspaceBanner';
@@ -53,18 +47,40 @@ export default function App() {
   const savedNet = loadSavedNet();
   const [folders, setFolders] = useState(() => {
     if (Array.isArray(savedNet?.folders) && savedNet.folders.length) return savedNet.folders;
-    const map = new Map(SEED_FOLDERS.map((x) => [x.id, x]));
-    for (const x of TAUBATE_PINHAL_FOLDERS) map.set(x.id, x);
-    return Array.from(map.values());
+    return SEED_FOLDERS;
   });
   const [selectedFolderId, setSelectedFolderId] = useState(() => (
-    savedNet?.selectedFolderId || (TAUBATE_PINHAL_FOLDERS.some((x) => x.id === 'fld-taubate-master') ? 'fld-taubate-master' : 'fld-taubate-master')
+    savedNet?.selectedFolderId || 'fld-taubate-master'
   ));
   const [mode, setMode] = useState(() => savedNet?.mode || 'EXECUCAO');
   const [layers, setLayers] = useState(() => (savedNet?.layers && typeof savedNet.layers === "object") ? savedNet.layers : { poles: true, cables: true, ceo: true, cto: true, freePortsOnly: false });
-  const [poles, setPoles] = useState(() => Array.isArray(savedNet?.poles) ? savedNet.poles : [...SEED_POLES, ...TAUBATE_PINHAL_POLES]);
-  const [boxes, setBoxes] = useState(() => Array.isArray(savedNet?.boxes) ? savedNet.boxes : [...SEED_BOXES, ...TAUBATE_PINHAL_BOXES]);
-  const [cables, setCables] = useState(() => Array.isArray(savedNet?.cables) ? savedNet.cables : [...SEED_CABLES, ...TAUBATE_PINHAL_CABLES]);
+  const [poles, setPoles] = useState(() => Array.isArray(savedNet?.poles) ? savedNet.poles : SEED_POLES);
+  const [boxes, setBoxes] = useState(() => Array.isArray(savedNet?.boxes) ? savedNet.boxes : SEED_BOXES);
+  const [cables, setCables] = useState(() => Array.isArray(savedNet?.cables) ? savedNet.cables : SEED_CABLES);
+
+
+  useEffect(() => {
+    const needsFolders = !(Array.isArray(savedNet?.folders) && savedNet.folders.length);
+    const needsPoles = !Array.isArray(savedNet?.poles);
+    const needsBoxes = !Array.isArray(savedNet?.boxes);
+    const needsCables = !Array.isArray(savedNet?.cables);
+    if (!needsFolders && !needsPoles && !needsBoxes && !needsCables) return;
+    let active = true;
+    import("./data/taubatePinhalNetwork").then((mod) => {
+      if (!active) return;
+      if (needsFolders) {
+        setFolders((prev) => {
+          const map = new Map(prev.map((x) => [x.id, x]));
+          for (const x of mod.TAUBATE_PINHAL_FOLDERS) map.set(x.id, x);
+          return Array.from(map.values());
+        });
+      }
+      if (needsPoles) setPoles((prev) => [...prev, ...mod.TAUBATE_PINHAL_POLES]);
+      if (needsBoxes) setBoxes((prev) => [...prev, ...mod.TAUBATE_PINHAL_BOXES]);
+      if (needsCables) setCables((prev) => [...prev, ...mod.TAUBATE_PINHAL_CABLES]);
+    });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     try {
