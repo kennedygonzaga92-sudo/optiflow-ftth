@@ -14,6 +14,7 @@ export default function NetworkMap({
   syncViewportBoxes = false,
   onViewportBoxesChange,
   onMapClick,
+  onDraftCableChange,
   onSelectBox,
   onSelectPole,
   onSelectCable,
@@ -21,8 +22,17 @@ export default function NetworkMap({
   const mapRef = useRef(null);
   const mapInstance = useRef(null);
   const layerGroup = useRef(null);
+  const previewLineRef = useRef(null);
+  const isDrawingRef = useRef(false);
+  const dragPointsRef = useRef([]);
+  const rafRef = useRef(null);
+  const lastLatLngRef = useRef(null);
+  const toolModeRef = useRef(toolMode);
   const onMapClickRef = useRef(onMapClick);
+  const onDraftCableChangeRef = useRef(onDraftCableChange);
+  toolModeRef.current = toolMode;
   onMapClickRef.current = onMapClick;
+  onDraftCableChangeRef.current = onDraftCableChange;
   const debounceTimer = useRef(null);
   const [remoteBoxes, setRemoteBoxes] = useState([]);
 
@@ -55,7 +65,57 @@ export default function NetworkMap({
       attribution: '&copy; OpenStreetMap contributors',
     }).addTo(map);
     const group = L.layerGroup().addTo(map);
-    map.on('click', (e) => onMapClickRef.current?.(e.latlng));
+    const handleClick = (e) => { if (toolModeRef.current === "DRAW_CABLE") return; onMapClickRef.current?.(e.latlng); };
+    const handleDown = (e) => {
+      if (toolModeRef.current !== "DRAW_CABLE") return;
+      if (e.originalEvent?.button !== undefined && e.originalEvent.button !== 0) return;
+      cleanupCableDrag(map);
+      isDrawingRef.current = true;
+      dragPointsRef.current = [[e.latlng.lat, e.latlng.lng]];
+      lastLatLngRef.current = e.latlng;
+      map.dragging.disable();
+      previewLineRef.current = L.polyline([e.latlng, e.latlng], { color: "#22d3ee", weight: 3, dashArray: "6 4" }).addTo(map);
+    };
+    const handleMove = (e) => {
+      if (!isDrawingRef.current || toolModeRef.current !== "DRAW_CABLE") return;
+      lastLatLngRef.current = e.latlng;
+      if (rafRef.current) return;
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        const cur = lastLatLngRef.current;
+        if (!isDrawingRef.current || !cur || !previewLineRef.current) return;
+        const pts = dragPointsRef.current;
+        const last = pts[pts.length - 1];
+        if (last && map.distance(L.latLng(last[0], last[1]), cur) >= 12) pts.push([cur.lat, cur.lng]);
+        previewLineRef.current.setLatLngs([...pts, [cur.lat, cur.lng]]);
+      });
+    };
+    const finishDrag = () => {
+      if (!isDrawingRef.current) return;
+      const pts = [...dragPointsRef.current];
+      const cur = lastLatLngRef.current;
+      if (cur) {
+        const last = pts[pts.length - 1];
+        if (!last || map.distance(L.latLng(last[0], last[1]), cur) > 2) pts.push([cur.lat, cur.lng]);
+      }
+      cleanupCableDrag(map);
+      if (pts.length >= 2) {
+        if (onDraftCableChangeRef.current) onDraftCableChangeRef.current(pts);
+        else pts.forEach(([lat, lng]) => onMapClickRef.current?.({ lat, lng }));
+      }
+    };
+    map.on("click", handleClick);
+    map.on("mousedown", handleDown);
+    map.on("mousemove", handleMove);
+    map.on("mouseup", finishDrag);
+    const el = map.getContainer();
+    const onTS = (ev) => { if (toolModeRef.current !== "DRAW_CABLE" || !ev.touches?.length) return; const t = ev.touches[0]; handleDown({ latlng: map.containerPointToLatLng(map.mouseEventToContainerPoint(t)), originalEvent: ev }); };
+    const onTM = (ev) => { if (!isDrawingRef.current || toolModeRef.current !== "DRAW_CABLE" || !ev.touches?.length) return; ev.preventDefault(); const t = ev.touches[0]; handleMove({ latlng: map.containerPointToLatLng(map.mouseEventToContainerPoint(t)), originalEvent: ev }); };
+    const onTE = () => finishDrag();
+    el.addEventListener("touchstart", onTS, { passive: false });
+    el.addEventListener("touchmove", onTM, { passive: false });
+    el.addEventListener("touchend", onTE);
+    window.addEventListener("mouseup", finishDrag);
     mapInstance.current = map;
     layerGroup.current = group;
 
