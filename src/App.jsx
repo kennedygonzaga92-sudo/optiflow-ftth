@@ -781,7 +781,7 @@ export default function App() {
   {toolMode === 'DRAW_CABLE' && draftCoords.length >= 2 && <button type="button" onClick={saveDraftCable} style={{ padding: '5px 8px', borderRadius: 6, border: 'none', background: '#16a34a', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>Salvar Cabo ({draftCoords.length})</button>}
             </div>
           )}
-          <NetworkMap poles={layers.poles ? vPoles : []} boxes={vBoxes} cables={layers.cables ? vCables : []} toolMode={toolMode} draftCoords={draftCoords} impactedIds={impactedIds} focusTarget={focusTarget} onMapClick={handleMapClick} onSelectBox={(b) => setSelectedItem({ ...b, _kind: "box" })} onSelectPole={(p) => setSelectedItem({ ...p, _kind: "pole" })} onSelectCable={(c) => setSelectedItem({ ...c, _kind: "cable" })} syncViewportBoxes={false} onViewportBoxesChange={syncViewportBoxes} />
+          <NetworkMap poles={layers.poles ? vPoles : []} boxes={vBoxes} cables={layers.cables ? vCables : []} toolMode={toolMode} draftCoords={draftCoords} impactedIds={impactedIds} focusTarget={focusTarget} onMapClick={handleMapClick} onDraftCableChange={(pts) => setDraftCoords(pts)} onSelectBox={(b) => setSelectedItem({ ...b, _kind: "box" })} onSelectPole={(p) => setSelectedItem({ ...p, _kind: "pole" })} onSelectCable={(c) => setSelectedItem({ ...c, _kind: "cable" })} syncViewportBoxes={false} onViewportBoxesChange={syncViewportBoxes} />
         </main>
         {selectedItem && (
           <aside className="optiflow-inspector">
