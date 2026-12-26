@@ -73,7 +73,7 @@ export default function NetworkMap({
       isDrawingRef.current = true;
       dragPointsRef.current = [[e.latlng.lat, e.latlng.lng]];
       lastLatLngRef.current = e.latlng;
-      map.dragging.disable();
+      if (e.originalEvent) { L.DomEvent.stop(e.originalEvent); } map.dragging.disable(); if (map.dragging._draggable) map.dragging._draggable._enabled = false;
       previewLineRef.current = L.polyline([e.latlng, e.latlng], { color: "#22d3ee", weight: 3, dashArray: "6 4" }).addTo(map);
     };
     const handleMove = (e) => {
@@ -90,7 +90,7 @@ export default function NetworkMap({
         previewLineRef.current.setLatLngs([...pts, [cur.lat, cur.lng]]);
       });
     };
-    const finishDrag = () => {
+    const finishDrag = (ev) => { if (ev && typeof ev.clientX === "number" && typeof ev.clientY === "number" && mapRef.current) { const rect = mapRef.current.getBoundingClientRect(); if (ev.clientX >= rect.left && ev.clientX <= rect.right && ev.clientY >= rect.top && ev.clientY <= rect.bottom) { lastLatLngRef.current = map.containerPointToLatLng([ev.clientX - rect.left, ev.clientY - rect.top]); } }
       if (!isDrawingRef.current) return;
       const pts = [...dragPointsRef.current];
       const cur = lastLatLngRef.current;
@@ -111,7 +111,7 @@ export default function NetworkMap({
     const el = map.getContainer();
     const onTS = (ev) => { if (toolModeRef.current !== "DRAW_CABLE" || !ev.touches?.length) return; const t = ev.touches[0]; handleDown({ latlng: map.containerPointToLatLng(map.mouseEventToContainerPoint(t)), originalEvent: ev }); };
     const onTM = (ev) => { if (!isDrawingRef.current || toolModeRef.current !== "DRAW_CABLE" || !ev.touches?.length) return; ev.preventDefault(); const t = ev.touches[0]; handleMove({ latlng: map.containerPointToLatLng(map.mouseEventToContainerPoint(t)), originalEvent: ev }); };
-    const onTE = () => finishDrag();
+    const onTE = (ev) => finishDrag(ev.changedTouches?.[0] || ev);
     el.addEventListener("touchstart", onTS, { passive: false });
     el.addEventListener("touchmove", onTM, { passive: false });
     el.addEventListener("touchend", onTE);
@@ -131,7 +131,10 @@ export default function NetworkMap({
     const onWinResize = () => map.invalidateSize();
     window.addEventListener("resize", onWinResize);
 
+    const syncDragLock = () => { if (toolModeRef.current === "DRAW_CABLE") { map.dragging.disable(); } else if (!isDrawingRef.current) { map.dragging.enable(); } };
+    const dragSyncTimer = setInterval(syncDragLock, 150);
     return () => {
+      clearInterval(dragSyncTimer);
       clearTimeout(timer);
       if (ro) ro.disconnect();
       window.removeEventListener("resize", onWinResize);
